@@ -11,7 +11,7 @@ public sealed record YardPosition
     public string Code => IsVirtual ? $"{BlockCode}-VIRTUAL" : $"{BlockCode}-{Bay:00}{Row:00}{Tier:00}";
     public static YardPosition Create(string blockCode, int bay, int row, int tier)
     {
-        // BR-06: all position components are two-digit values.
+        // BR-05: all position components are two-digit values.
         blockCode = blockCode?.Trim().ToUpperInvariant() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(blockCode) || blockCode.Contains('-') || bay is < 1 or > 99 || row is < 1 or > 99 || tier is < 1 or > 99) throw new DomainException(ErrorCodes.BusinessRule06, "Yard position components must be between 1 and 99.");
         return new YardPosition(blockCode, bay, row, tier);

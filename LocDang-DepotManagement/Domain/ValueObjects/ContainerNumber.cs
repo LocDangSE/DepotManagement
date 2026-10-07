@@ -10,13 +10,13 @@ public sealed record ContainerNumber
         OwnerCode = value[..3];
         CategoryIdentifier = value[3];
         Serial = value.Substring(4, 6);
-        CheckDigit = value[10].ToString();
+        CheckDigit = value[10];
     }
     public string Value { get; }
     public string OwnerCode { get; }
     public char CategoryIdentifier { get; }
     public string Serial { get; }
-    public string CheckDigit { get; }
+    public char CheckDigit { get; }
     public bool IsValid => Iso6346Calculator.CalculateCheckDigit(Value[..10]) == CheckDigit;
     public static ContainerNumber Parse(string value)
     {
