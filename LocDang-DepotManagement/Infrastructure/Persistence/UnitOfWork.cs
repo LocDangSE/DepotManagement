@@ -1,0 +1,48 @@
+using CleanArchitecture.Domain;
+using LocDang_DepotManagement.Application.Interfaces;
+using Microsoft.EntityFrameworkCore;
+
+namespace CleanArchitecture.Infrastructure.Persistence;
+
+public sealed class UnitOfWork(AppDbContext db) : IUnitOfWork
+{
+    public async Task<int> SaveChangesAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            return await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            throw new DomainException(ErrorCodes.InvalidValue,
+                "Dữ liệu đã thay đổi, hãy tải lại.", ex);
+        }
+        catch (DbUpdateException ex)
+        {
+            throw new DomainException(ErrorCodes.InvalidValue,
+                "Dữ liệu vi phạm ràng buộc duy nhất hoặc ràng buộc dữ liệu.", ex);
+        }
+    }
+
+    public async Task ExecuteInTransactionAsync(
+        Func<CancellationToken, Task> work, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        var strategy = db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            try
+            {
+                await work(ct);
+                await SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
+            }
+            catch
+            {
+                await transaction.RollbackAsync(ct);
+                throw;
+            }
+        });
+    }
+}

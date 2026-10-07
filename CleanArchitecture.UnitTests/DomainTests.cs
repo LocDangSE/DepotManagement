@@ -1,0 +1,155 @@
+using CleanArchitecture.Domain;
+using CleanArchitecture.Domain.Constants.Enums;
+using CleanArchitecture.Domain.Entities.Containers;
+using CleanArchitecture.Domain.Entities.Orders;
+using CleanArchitecture.Domain.Entities.Yard;
+using CleanArchitecture.Domain.ValueObjects;
+using CleanArchitecture.Domain.Utilities;
+using Xunit;
+
+namespace CleanArchitecture.UnitTests;
+
+public sealed class DomainTests
+{
+    [Fact]
+    public void Iso6346_ValidatesKnownNumber()
+    {
+        var number = ContainerNumber.Parse("CMAU1234567");
+        Assert.True(number.IsValid);
+        Assert.Equal("7", Iso6346Calculator.CalculateCheckDigit("CMAU123456"));
+    }
+
+    [Fact]
+    public void Iso6346_UsesXForRemainderTen()
+    {
+        Assert.Equal("X", Iso6346Calculator.CalculateCheckDigit("ABCU000003"));
+        Assert.True(ContainerNumber.Parse("ABCU000003X").IsValid);
+    }
+
+    [Theory]
+    [InlineData("CMAU123456", 'U')]
+    [InlineData("CMAJ123456", 'J')]
+    [InlineData("CMAZ123456", 'Z')]
+    public void Iso6346_AcceptsValidEquipmentCategoryIdentifiers(string base10, char expectedCategory)
+    {
+        var checkDigit = Iso6346Calculator.CalculateCheckDigit(base10);
+        var full = base10 + checkDigit;
+        var number = ContainerNumber.Parse(full);
+        Assert.Equal(expectedCategory, number.CategoryIdentifier);
+        Assert.True(number.IsValid);
+    }
+
+    [Theory]
+    [InlineData("CMAA1234567")] // 'A' is not U, J, or Z
+    [InlineData("CMAB1234567")] // 'B' is not U, J, or Z
+    [InlineData("CMAX1234567")] // 'X' is not U, J, or Z
+    public void Iso6346_RejectsInvalidEquipmentCategoryIdentifiers(string raw)
+    {
+        Assert.False(ContainerNumber.TryParse(raw, out _));
+        var ex = Assert.Throws<DomainException>(() => ContainerNumber.Parse(raw));
+        Assert.Equal(ErrorCodes.InvalidContainerNumber, ex.ErrorCode);
+    }
+
+    [Fact]
+    public void BayPair_UsesFixedFormula()
+    {
+        var pair = BayPair.FromEvenBay(4);
+        Assert.Equal(5, pair.FirstOddBay);
+        Assert.Equal(7, pair.SecondOddBay);
+    }
+
+    [Fact]
+    public void YardPosition_FormatsAndParsesTwoDigitComponents()
+    {
+        var position = YardPosition.Create("A", 1, 2, 3);
+        Assert.Equal("A-010203", position.Code);
+        Assert.Equal(position, YardPosition.Parse(position.Code));
+    }
+
+    [Fact]
+    public void Block_RejectsShrinkThroughOccupiedBay()
+    {
+        var block = Block.Create("A", BlockType.Mixed, 5, 2, 2);
+        block.Occupy(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create("A", 5, 1, 1));
+        var exception = Assert.Throws<DomainException>(() => block.ShrinkBays(3));
+        Assert.Equal(ErrorCodes.BusinessRule03, exception.ErrorCode);
+    }
+
+    [Fact]
+    public void Block_EnforcesBayParityByType()
+    {
+        Assert.Throws<DomainException>(() => Block.Create("ONLY20EVEN", BlockType.Only20, 4, 1, 1));
+        Assert.Throws<DomainException>(() => Block.Create("ONLY40ODD", BlockType.Only40, 5, 1, 1));
+        Assert.Equal(4, Block.Create("ONLY40EVEN", BlockType.Only40, 4, 1, 1).OddBayCount);
+        Assert.Equal(4, Block.Create("MIXEDEVEN", BlockType.Mixed, 4, 1, 1).OddBayCount);
+    }
+
+    [Fact]
+    public void Block_ExpansionEnforcesBayParityByType()
+    {
+        var only20 = Block.Create("ONLY20", BlockType.Only20, 5, 1, 1);
+        only20.ExpandBays(2);
+        Assert.Equal(7, only20.OddBayCount);
+        Assert.Throws<DomainException>(() => only20.ExpandBays(1));
+
+        var only40 = Block.Create("ONLY40", BlockType.Only40, 4, 1, 1);
+        only40.ExpandBays(2);
+        Assert.Equal(6, only40.OddBayCount);
+        Assert.Throws<DomainException>(() => only40.ExpandBays(1));
+
+        var mixed = Block.Create("MIXED", BlockType.Mixed, 5, 1, 1);
+        mixed.ExpandBays(1);
+        Assert.Equal(6, mixed.OddBayCount);
+        mixed.ExpandBays(1);
+        Assert.Equal(7, mixed.OddBayCount);
+    }
+
+    [Fact]
+    public void DeliveryOrder_RejectsReleaseAfterExpiry()
+    {
+        var order = DeliveryOrder.Create(Customer.Create("0101", "Customer"), "DO-1", Guid.NewGuid(), new DateOnly(2026, 1, 1), VesselVoyage.Create("Vessel", "001"));
+        order.AddItem(ContainerType.Dry, ContainerSize.Feet20, 1);
+        var container = Container.Create(ContainerNumber.Parse("CMAU1234567"), ContainerType.Dry, IsoCode.Create("22G1"), ContainerSize.Feet20, Weight.Create(30000), Weight.Create(2200), new DateOnly(2020, 1, 1), Guid.NewGuid());
+        Assert.False(order.CanRelease(container, new DateOnly(2026, 1, 2)));
+        var exception = Assert.Throws<DomainException>(() => order.RegisterRelease(container, new DateOnly(2026, 1, 2)));
+        Assert.Equal(ErrorCodes.BusinessRule07, exception.ErrorCode);
+    }
+
+    [Fact]
+    public void PlacementPolicy_PrefersAdjacent20FootSlot()
+    {
+        var block = Block.Create("A", BlockType.Mixed, 5, 1, 1);
+        block.Occupy(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create("A", 1, 1, 1));
+        var position = Block.FindPlacement(ContainerSize.Feet20, new[] { block });
+        Assert.Equal("A-030101", position?.Code);
+    }
+
+    [Fact]
+    public void Block_Create_MaterializesEveryPhysicalSlot()
+    {
+        var block = Block.Create("A", BlockType.Mixed, 5, 2, 3);
+
+        Assert.Equal(3 * 2 * 3, block.Slots.Count);
+        Assert.All(block.Slots, slot =>
+        {
+            Assert.False(slot.IsOccupied);
+            Assert.False(slot.Position.IsVirtual);
+            Assert.Equal("A", slot.Position.BlockCode);
+            Assert.True(slot.Position.Bay % 2 == 1);
+            Assert.InRange(slot.Position.Bay, 1, 5);
+            Assert.InRange(slot.Position.Row, 1, 2);
+            Assert.InRange(slot.Position.Tier, 1, 3);
+        });
+        Assert.Equal(
+            block.Slots.Count,
+            block.Slots.Select(slot => slot.Position.Code).Distinct().Count());
+    }
+
+    [Fact]
+    public void Block_Create_DoesNotMaterializeSlotsForVirtualBlock()
+    {
+        var block = Block.CreateVirtual("VIRTUAL-A", BlockType.Mixed, 10);
+
+        Assert.Empty(block.Slots);
+    }
+}

@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="LocDang-DepotManagement/LocDang-DepotManagement.csproj" />
+  <Project Path="CleanArchitecture.UnitTests/CleanArchitecture.UnitTests.csproj" />
+</Solution>

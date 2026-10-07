@@ -1,0 +1,6 @@
+@LocDang_DepotManagement_HostAddress = http://localhost:5285
+
+GET {{LocDang_DepotManagement_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
