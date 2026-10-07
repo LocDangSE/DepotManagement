@@ -14,16 +14,28 @@ public sealed class DomainTests
     [Fact]
     public void Iso6346_ValidatesKnownNumber()
     {
-        var number = ContainerNumber.Parse("CMAU1234567");
+        var number = ContainerNumber.Parse("CMAU1234564");
         Assert.True(number.IsValid);
-        Assert.Equal("7", Iso6346Calculator.CalculateCheckDigit("CMAU123456"));
+        Assert.Equal("4", Iso6346Calculator.CalculateCheckDigit("CMAU123456"));
     }
 
     [Fact]
     public void Iso6346_UsesXForRemainderTen()
     {
-        Assert.Equal("X", Iso6346Calculator.CalculateCheckDigit("ABCU000003"));
-        Assert.True(ContainerNumber.Parse("ABCU000003X").IsValid);
+        Assert.Equal("X", Iso6346Calculator.CalculateCheckDigit("ABCU000007"));
+        Assert.True(ContainerNumber.Parse("ABCU000007X").IsValid);
+    }
+
+    [Theory]
+    [InlineData("B000000000", "1")]
+    [InlineData("C000000000", "2")]
+    [InlineData("L000000000", "1")]
+    [InlineData("M000000000", "2")]
+    [InlineData("V000000000", "1")]
+    public void Iso6346_SkipsMultiplesOfElevenInLetterValues(
+        string base10, string expectedCheckDigit)
+    {
+        Assert.Equal(expectedCheckDigit, Iso6346Calculator.CalculateCheckDigit(base10));
     }
 
     [Theory]
