@@ -1,4 +1,5 @@
 using CleanArchitecture.Domain.Entities.Orders;
+using CleanArchitecture.Domain.Constants.Enums;
 using LocDang_DepotManagement.Application.Interfaces;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,12 +8,52 @@ namespace CleanArchitecture.Infrastructure.Persistence.Repositories;
 public sealed class DeliveryOrderRepository(AppDbContext db)
     : Repository<DeliveryOrder>(db), IDeliveryOrderRepository
 {
+    public async Task<DeliveryOrder?> GetForUpdateAsync(Guid id, CancellationToken ct = default) =>
+        await Db.DeliveryOrders.Include(order => order.Items)
+            .SingleOrDefaultAsync(order => order.Id == id, ct);
+
+    public async Task<bool> RegisterReleaseAtomicallyAsync(
+        Guid orderId, ContainerType type, ContainerSize size, DateOnly today,
+        CancellationToken ct = default)
+    {
+        var released = await Db.DeliveryOrderItems
+            .Where(item => EF.Property<Guid>(item, "DeliveryOrderId") == orderId &&
+                item.ContainerType == type &&
+                item.ContainerSize == size &&
+                item.ReleasedQuantity < item.Quantity &&
+                Db.DeliveryOrders.Any(order => order.Id == orderId &&
+                    order.Status == DeliveryOrderStatus.Active &&
+                    order.ExpiryDate >= today))
+            .OrderBy(item => item.Id)
+            .Take(1)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(item => item.ReleasedQuantity, item => item.ReleasedQuantity + 1), ct);
+        if (released != 1) return false;
+
+        await Db.DeliveryOrders
+            .Where(order => order.Id == orderId &&
+                order.Status == DeliveryOrderStatus.Active &&
+                !order.Items.Any(item => item.ReleasedQuantity < item.Quantity))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(order => order.Status, DeliveryOrderStatus.Closed), ct);
+        return true;
+    }
+
+    public override async Task<DeliveryOrder?> GetByIdAsync(Guid id, CancellationToken ct = default) =>
+        await Db.DeliveryOrders.AsNoTracking()
+            .Include(o => o.Items)
+            .SingleOrDefaultAsync(o => o.Id == id, ct);
+
     public async Task<DeliveryOrder?> FindByOrderNumberAsync(
         string orderNumber, CancellationToken ct = default) =>
         await Db.DeliveryOrders.AsNoTracking()
             .Include(o => o.Items)
             .SingleOrDefaultAsync(o => o.OrderNumber == orderNumber.Trim(), ct);
 
+
+/// <summary>
+/// Lists effective delivery orders based on the provided filters and pagination parameters.    
+/// </summary>
     public async Task<IReadOnlyList<DeliveryOrder>> ListEffectiveAsync(
         Guid? lineOperatorId, string? customerTaxCode, string? vessel, string? voyage,
         DateOnly asOfDate, int page, int pageSize, CancellationToken ct = default)

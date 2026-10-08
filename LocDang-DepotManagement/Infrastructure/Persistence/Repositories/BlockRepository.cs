@@ -8,8 +8,17 @@ namespace CleanArchitecture.Infrastructure.Persistence.Repositories;
 public sealed class BlockRepository(AppDbContext db)
     : Repository<Block>(db), IBlockRepository
 {
+    public async Task<Block?> GetForUpdateAsync(Guid id, CancellationToken ct = default) =>
+        await Db.Blocks.Include(block => block.Slots)
+            .SingleOrDefaultAsync(block => block.Id == id, ct);
+
+    public override async Task<Block?> GetByIdAsync(Guid id, CancellationToken ct = default) =>
+        await Db.Blocks.AsNoTracking()
+            .Include(block => block.Slots)
+            .SingleOrDefaultAsync(block => block.Id == id, ct);
+
     public async Task<Block?> FindByCodeAsync(string blockCode, CancellationToken ct = default) =>
-        await Db.Blocks.AsNoTracking().SingleOrDefaultAsync(
+        await Db.Blocks.AsNoTracking().Include(block => block.Slots).SingleOrDefaultAsync(
             b => b.Code == blockCode.Trim().ToUpper(), ct);
 
     public async Task<IReadOnlyList<Block>> ListByTypeAsync(
@@ -22,26 +31,11 @@ public sealed class BlockRepository(AppDbContext db)
     {
         if (page < 1 || pageSize < 1) throw new ArgumentOutOfRangeException();
         var code = blockCode.Trim().ToUpper();
-        var slots = Db.YardSlots.AsNoTracking()
+        return await Db.YardSlots.AsNoTracking()
             .Where(s => s.Position.BlockCode == code &&
                 !s.Position.IsVirtual &&
-                !s.IsOccupied);
-
-        // A valid 40ft pair is fixed by bay groups (1,3), (5,7), (9,11), ...
-        // A candidate preserves capacity when its fixed pair is already broken
-        // or when it is the final unpaired bay in the block.
-        return await slots
-            .OrderByDescending(s => !Db.YardSlots.Any(pairMate =>
-                pairMate.Position.BlockCode == code &&
-                !pairMate.Position.IsVirtual &&
-                pairMate.Position.Row == s.Position.Row &&
-                pairMate.Position.Tier == s.Position.Tier &&
-                pairMate.Position.Bay ==
-                    (s.Position.Bay % 4 == 1
-                        ? s.Position.Bay + 2
-                        : s.Position.Bay - 2) &&
-                !pairMate.IsOccupied))
-            .ThenByDescending(s => Db.YardSlots.Any(adj =>
+                !s.IsOccupied)
+            .OrderByDescending(s => Db.YardSlots.Any(adj =>
                 adj.Position.BlockCode == code &&
                 !adj.Position.IsVirtual &&
                 adj.IsOccupied &&

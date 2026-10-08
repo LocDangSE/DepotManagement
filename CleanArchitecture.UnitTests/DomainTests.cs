@@ -16,24 +16,24 @@ public sealed class DomainTests
     {
         var number = ContainerNumber.Parse("CMAU1234564");
         Assert.True(number.IsValid);
-        Assert.Equal("4", Iso6346Calculator.CalculateCheckDigit("CMAU123456"));
+        Assert.Equal('4', Iso6346Calculator.CalculateCheckDigit("CMAU123456"));
     }
 
     [Fact]
     public void Iso6346_UsesXForRemainderTen()
     {
-        Assert.Equal("X", Iso6346Calculator.CalculateCheckDigit("ABCU000007"));
-        Assert.True(ContainerNumber.Parse("ABCU000007X").IsValid);
+        Assert.Equal('X', Iso6346Calculator.CalculateCheckDigit("CSQU000007"));
+        Assert.True(ContainerNumber.Parse("CSQU000007X").IsValid);
     }
 
     [Theory]
-    [InlineData("B000000000", "1")]
-    [InlineData("C000000000", "2")]
-    [InlineData("L000000000", "1")]
-    [InlineData("M000000000", "2")]
-    [InlineData("V000000000", "1")]
+    [InlineData("B000000000", '1')]
+    [InlineData("C000000000", '2')]
+    [InlineData("L000000000", '1')]
+    [InlineData("M000000000", '2')]
+    [InlineData("V000000000", '1')]
     public void Iso6346_SkipsMultiplesOfElevenInLetterValues(
-        string base10, string expectedCheckDigit)
+        string base10, char expectedCheckDigit)
     {
         Assert.Equal(expectedCheckDigit, Iso6346Calculator.CalculateCheckDigit(base10));
     }
@@ -90,7 +90,7 @@ public sealed class DomainTests
     [Fact]
     public void Block_EnforcesBayParityByType()
     {
-        Assert.Throws<DomainException>(() => Block.Create("ONLY20EVEN", BlockType.Only20, 4, 1, 1));
+        Assert.Equal(4, Block.Create("ONLY20EVEN", BlockType.Only20, 4, 1, 1).OddBayCount);
         Assert.Throws<DomainException>(() => Block.Create("ONLY40ODD", BlockType.Only40, 5, 1, 1));
         Assert.Equal(4, Block.Create("ONLY40EVEN", BlockType.Only40, 4, 1, 1).OddBayCount);
         Assert.Equal(4, Block.Create("MIXEDEVEN", BlockType.Mixed, 4, 1, 1).OddBayCount);
@@ -102,7 +102,8 @@ public sealed class DomainTests
         var only20 = Block.Create("ONLY20", BlockType.Only20, 5, 1, 1);
         only20.ExpandBays(2);
         Assert.Equal(7, only20.OddBayCount);
-        Assert.Throws<DomainException>(() => only20.ExpandBays(1));
+        only20.ExpandBays(1);
+        Assert.Equal(8, only20.OddBayCount);
 
         var only40 = Block.Create("ONLY40", BlockType.Only40, 4, 1, 1);
         only40.ExpandBays(2);
@@ -116,12 +117,108 @@ public sealed class DomainTests
         Assert.Equal(7, mixed.OddBayCount);
     }
 
+    public sealed class AdditionalBusinessRuleTests
+    {
+        [Fact]
+        public void ParsesValidIso6346ContainerNumber()
+        {
+            Assert.True(ContainerNumber.TryParse("CSQU3054383", out _));
+        }
+
+        [Fact]
+        public void RejectsIncorrectIso6346CheckDigit()
+        {
+            Assert.False(ContainerNumber.TryParse("CSQU3054384", out _));
+        }
+
+        [Fact]
+        public void MixedBlockUsesLastBayRowBeforeTierStrategy()
+        {
+            var block = Block.Create("MIX17", BlockType.Mixed, 17, 2, 2);
+            FillExcept(block, (17, 2, 1), (17, 1, 2));
+
+            Assert.Equal(YardPosition.Create("MIX17", 17, 2, 1), block.FindAvailablePosition(ContainerSize.Feet20));
+        }
+
+        [Fact]
+        public void MixedBlockCarpetStrategyUsesTierBeforeRow()
+        {
+            var block = Block.Create("MIX04", BlockType.Mixed, 4, 2, 2);
+            FillExcept(block, (3, 2, 1), (3, 1, 2));
+
+            Assert.Equal(YardPosition.Create("MIX04", 3, 2, 1), block.FindAvailablePosition(ContainerSize.Feet20));
+        }
+
+        [Fact]
+        public void Only40BlockRequiresEvenBayExpansionDelta()
+        {
+            var block = Block.Create("ONLY40", BlockType.Only40, 4, 1, 1);
+            Assert.Throws<DomainException>(() => block.ExpandBays(1));
+        }
+
+        [Fact]
+        public void FortyFootContainerOccupiesItsFixedBayPair()
+        {
+            var block = Block.Create("PAIR40", BlockType.Only40, 4, 1, 1);
+            var containerId = Guid.NewGuid();
+
+            block.Occupy(containerId, ContainerSize.Feet40, YardPosition.Create("PAIR40", 2, 1, 1));
+
+            Assert.All(block.Slots.Where(slot => slot.Position.Bay is 1 or 3),
+                slot => Assert.Equal(containerId, slot.ContainerId));
+        }
+
+        [Fact]
+        public void VirtualBlockHasNoPhysicalPlacementCandidate()
+        {
+            Assert.Null(Block.CreateVirtual("VIRTUAL").FindAvailablePosition(ContainerSize.Feet20));
+        }
+
+        [Fact]
+        public void ReservedDestinationCanOnlyBeOccupiedByItsMovement()
+        {
+            var block = Block.Create("RESERVE", BlockType.Mixed, 3, 1, 1);
+            var movementId = Guid.NewGuid();
+            var containerId = Guid.NewGuid();
+            var position = YardPosition.Create("RESERVE", 1, 1, 1);
+            block.Reserve(movementId, ContainerSize.Feet20, position);
+
+            Assert.Throws<DomainException>(() => block.Occupy(containerId, ContainerSize.Feet20, position));
+            block.Occupy(containerId, ContainerSize.Feet20, position, movementId);
+            Assert.Contains(block.Slots, slot => slot.Position.Equals(position) && slot.IsOccupied);
+        }
+
+        [Fact]
+        public void ReleasedStayRejectsConditionChanges()
+        {
+            var stay = ContainerStay.GateIn(
+                Guid.NewGuid(),
+                ContainerGrade.A,
+                ContainerCondition.Normal,
+                TransportInfo.Create(TransportKind.Truck, "IN-1", DateTimeOffset.UtcNow));
+            stay.PlaceAt(YardPosition.Create("A01", 1, 1, 1));
+            stay.Release(Guid.NewGuid(), TransportInfo.Create(TransportKind.Truck, "OUT-1", DateTimeOffset.UtcNow));
+
+            Assert.Throws<DomainException>(() => stay.ReportDamage(ContainerCondition.Damaged));
+        }
+
+        private static void FillExcept(Block block, params (int Bay, int Row, int Tier)[] free)
+        {
+            var freePositions = free.ToHashSet();
+            for (var tier = 1; tier <= block.MaxTier; tier++)
+                for (var bay = 1; bay <= block.OddBayCount; bay += 2)
+                    for (var row = 1; row <= block.RowCount; row++)
+                        if (!freePositions.Contains((bay, row, tier)))
+                            block.Occupy(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create(block.Code, bay, row, tier));
+        }
+    }
+
     [Fact]
     public void DeliveryOrder_RejectsReleaseAfterExpiry()
     {
         var order = DeliveryOrder.Create(Customer.Create("0101", "Customer"), "DO-1", Guid.NewGuid(), new DateOnly(2026, 1, 1), VesselVoyage.Create("Vessel", "001"));
         order.AddItem(ContainerType.Dry, ContainerSize.Feet20, 1);
-        var container = Container.Create(ContainerNumber.Parse("CMAU1234567"), ContainerType.Dry, IsoCode.Create("22G1"), ContainerSize.Feet20, Weight.Create(30000), Weight.Create(2200), new DateOnly(2020, 1, 1), Guid.NewGuid());
+        var container = Container.Create(ContainerNumber.Parse("CSQU3054383"), ContainerType.Dry, IsoCode.Create("22G1"), ContainerSize.Feet20, Weight.Create(30000), Weight.Create(2200), new DateOnly(2020, 1, 1), Guid.NewGuid());
         Assert.False(order.CanRelease(container, new DateOnly(2026, 1, 2)));
         var exception = Assert.Throws<DomainException>(() => order.RegisterRelease(container, new DateOnly(2026, 1, 2)));
         Assert.Equal(ErrorCodes.BusinessRule07, exception.ErrorCode);

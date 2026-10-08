@@ -8,6 +8,7 @@ public interface IContainerRepository : IRepository<Container>
 {
     Task<Container?> FindByNumberAsync(string containerNumber, CancellationToken ct = default);
     Task<bool> ExistsByNumberAsync(string containerNumber, CancellationToken ct = default);
+    Task<IReadOnlyList<Container>> GetByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
     Task<ContainerStay?> GetOpenStayAsync(Guid containerId, CancellationToken ct = default);
     Task<bool> HasOpenStayAsync(Guid containerId, CancellationToken ct = default);
     Task<IReadOnlyList<Container>> GetInYardByBlockAsync(

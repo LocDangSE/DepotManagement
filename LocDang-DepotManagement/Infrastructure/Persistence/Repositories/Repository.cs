@@ -13,6 +13,9 @@ public class Repository<T> : IRepository<T> where T : class
         await Db.Set<T>().AsNoTracking().SingleOrDefaultAsync(
             entity => EF.Property<Guid>(entity, "Id") == id, ct);
 
+    public virtual async Task<IReadOnlyList<T>> ListAsync(CancellationToken ct = default) =>
+        await Db.Set<T>().AsNoTracking().ToListAsync(ct);
+
     public virtual async Task AddAsync(T entity, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(entity);

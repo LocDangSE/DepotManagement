@@ -85,11 +85,10 @@ internal sealed class ContainerConfiguration : IEntityTypeConfiguration<Containe
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("FK_Containers_LineOperators_OwnerId");
 
-        // OpenStay — one-to-one, ContainerStay is mapped separately
-        // Container owns one optional ContainerStay via shadow FK on ContainerStay
-        builder.HasOne(c => c.OpenStay)
+        builder.Ignore(c => c.OpenStay);
+        builder.HasMany(c => c.Stays)
             .WithOne()
-            .HasForeignKey<ContainerStay>("ContainerId")
+            .HasForeignKey("ContainerId")
             .OnDelete(DeleteBehavior.Cascade)
             .HasConstraintName("FK_ContainerStays_Containers_ContainerId");
     }

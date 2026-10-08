@@ -5,6 +5,7 @@ namespace LocDang_DepotManagement.Application.Interfaces;
 
 public interface IBlockRepository : IRepository<Block>
 {
+    Task<Block?> GetForUpdateAsync(Guid id, CancellationToken ct = default);
     Task<Block?> FindByCodeAsync(string blockCode, CancellationToken ct = default);
     Task<IReadOnlyList<Block>> ListByTypeAsync(BlockType type, CancellationToken ct = default);
     Task<IReadOnlyList<YardSlot>> GetPlacementCandidatesAsync(

@@ -19,6 +19,10 @@ internal sealed class ContainerStayConfiguration : IEntityTypeConfiguration<Cont
         // Shadow FK set up in ContainerConfiguration
         builder.Property<Guid>("ContainerId")
             .IsRequired();
+        builder.HasIndex("ContainerId")
+            .IsUnique()
+            .HasFilter("[Status] <> N'Released'")
+            .HasDatabaseName("UX_ContainerStays_OneOpenStay");
 
         // LineOperator FK (no navigation on stay)
         builder.Property(cs => cs.LineOperatorId)

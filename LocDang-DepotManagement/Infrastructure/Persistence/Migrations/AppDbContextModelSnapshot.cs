@@ -22,6 +22,61 @@ namespace LocDang_DepotManagement.Infrastructure.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("CleanArchitecture.Domain.Entities.Audits.AuditLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("EntityId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("EntityName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("IpAddress")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("NewValues")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("OldValues")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("OccurredAt", "UserId", "Action", "EntityName")
+                        .HasDatabaseName("IX_AuditLogs_OccurredAt_User_Action_Entity");
+
+                    b.ToTable("AuditLogs", (string)null);
+                });
+
             modelBuilder.Entity("CleanArchitecture.Domain.Entities.Containers.Container", b =>
                 {
                     b.Property<Guid>("Id")
@@ -108,7 +163,9 @@ namespace LocDang_DepotManagement.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ContainerId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasDatabaseName("UX_ContainerStays_OneOpenStay")
+                        .HasFilter("[Status] <> N'Released'");
 
                     b.HasIndex("LineOperatorId");
 
@@ -142,6 +199,32 @@ namespace LocDang_DepotManagement.Infrastructure.Persistence.Migrations
                     b.ToTable("LineOperators", (string)null);
                 });
 
+            modelBuilder.Entity("CleanArchitecture.Domain.Entities.Movements.ContainerMovement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("ContainerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ContainerId");
+
+                    b.ToTable("ContainerMovements", (string)null);
+                });
+
             modelBuilder.Entity("CleanArchitecture.Domain.Entities.Orders.DeliveryOrder", b =>
                 {
                     b.Property<Guid>("Id")
@@ -157,6 +240,9 @@ namespace LocDang_DepotManagement.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
 
                     b.HasKey("Id");
 
@@ -200,6 +286,51 @@ namespace LocDang_DepotManagement.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("UX_DeliveryOrderItems_OrderTypeSize");
 
                     b.ToTable("DeliveryOrderItems", (string)null);
+                });
+
+            modelBuilder.Entity("CleanArchitecture.Domain.Entities.Users.User", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset?>("LastLoginAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Username")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Users_Username");
+
+                    b.ToTable("Users", (string)null);
                 });
 
             modelBuilder.Entity("CleanArchitecture.Domain.Entities.Yard.Block", b =>
@@ -264,11 +395,23 @@ namespace LocDang_DepotManagement.Infrastructure.Persistence.Migrations
                         .HasMaxLength(10)
                         .HasColumnType("nvarchar(10)");
 
+                    b.Property<Guid?>("ReservedForMovementId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.HasKey("Id");
 
                     b.HasIndex("BlockId");
 
                     b.ToTable("YardSlots", (string)null);
+                });
+
+            modelBuilder.Entity("CleanArchitecture.Domain.Entities.Audits.AuditLog", b =>
+                {
+                    b.HasOne("CleanArchitecture.Domain.Entities.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_AuditLogs_Users_UserId");
                 });
 
             modelBuilder.Entity("CleanArchitecture.Domain.Entities.Containers.Container", b =>
@@ -284,8 +427,8 @@ namespace LocDang_DepotManagement.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("CleanArchitecture.Domain.Entities.Containers.ContainerStay", b =>
                 {
                     b.HasOne("CleanArchitecture.Domain.Entities.Containers.Container", null)
-                        .WithOne("OpenStay")
-                        .HasForeignKey("CleanArchitecture.Domain.Entities.Containers.ContainerStay", "ContainerId")
+                        .WithMany("Stays")
+                        .HasForeignKey("ContainerId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("FK_ContainerStays_Containers_ContainerId");
@@ -438,6 +581,92 @@ namespace LocDang_DepotManagement.Infrastructure.Persistence.Migrations
                     b.Navigation("PositionHistory");
                 });
 
+            modelBuilder.Entity("CleanArchitecture.Domain.Entities.Movements.ContainerMovement", b =>
+                {
+                    b.HasOne("CleanArchitecture.Domain.Entities.Containers.Container", null)
+                        .WithMany()
+                        .HasForeignKey("ContainerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ContainerMovements_Containers_ContainerId");
+
+                    b.OwnsOne("CleanArchitecture.Domain.ValueObjects.YardPosition", "SourcePosition", b1 =>
+                        {
+                            b1.Property<Guid>("ContainerMovementId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<int>("Bay")
+                                .HasColumnType("int")
+                                .HasColumnName("Source_Bay");
+
+                            b1.Property<string>("BlockCode")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("nvarchar(20)")
+                                .HasColumnName("Source_BlockCode");
+
+                            b1.Property<bool>("IsVirtual")
+                                .HasColumnType("bit")
+                                .HasColumnName("Source_IsVirtual");
+
+                            b1.Property<int>("Row")
+                                .HasColumnType("int")
+                                .HasColumnName("Source_Row");
+
+                            b1.Property<int>("Tier")
+                                .HasColumnType("int")
+                                .HasColumnName("Source_Tier");
+
+                            b1.HasKey("ContainerMovementId");
+
+                            b1.ToTable("ContainerMovements");
+
+                            b1.WithOwner()
+                                .HasForeignKey("ContainerMovementId");
+                        });
+
+                    b.OwnsOne("CleanArchitecture.Domain.ValueObjects.YardPosition", "TargetPosition", b1 =>
+                        {
+                            b1.Property<Guid>("ContainerMovementId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<int>("Bay")
+                                .HasColumnType("int")
+                                .HasColumnName("Target_Bay");
+
+                            b1.Property<string>("BlockCode")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("nvarchar(20)")
+                                .HasColumnName("Target_BlockCode");
+
+                            b1.Property<bool>("IsVirtual")
+                                .HasColumnType("bit")
+                                .HasColumnName("Target_IsVirtual");
+
+                            b1.Property<int>("Row")
+                                .HasColumnType("int")
+                                .HasColumnName("Target_Row");
+
+                            b1.Property<int>("Tier")
+                                .HasColumnType("int")
+                                .HasColumnName("Target_Tier");
+
+                            b1.HasKey("ContainerMovementId");
+
+                            b1.ToTable("ContainerMovements");
+
+                            b1.WithOwner()
+                                .HasForeignKey("ContainerMovementId");
+                        });
+
+                    b.Navigation("SourcePosition")
+                        .IsRequired();
+
+                    b.Navigation("TargetPosition")
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("CleanArchitecture.Domain.Entities.Orders.DeliveryOrder", b =>
                 {
                     b.HasOne("CleanArchitecture.Domain.Entities.LineOperators.LineOperator", null)
@@ -564,7 +793,7 @@ namespace LocDang_DepotManagement.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("CleanArchitecture.Domain.Entities.Containers.Container", b =>
                 {
-                    b.Navigation("OpenStay");
+                    b.Navigation("Stays");
                 });
 
             modelBuilder.Entity("CleanArchitecture.Domain.Entities.Orders.DeliveryOrder", b =>

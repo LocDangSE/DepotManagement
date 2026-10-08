@@ -9,17 +9,28 @@ public sealed class ContainerRepository(AppDbContext db)
     : Repository<Container>(db), IContainerRepository
 {
     public override async Task<Container?> GetByIdAsync(Guid id, CancellationToken ct = default) =>
-        await Db.Containers.AsNoTracking().Include(c => c.OpenStay)
+        await Db.Containers.AsNoTracking().Include(c => c.Stays)
             .SingleOrDefaultAsync(c => c.Id == id, ct);
 
     public async Task<Container?> FindByNumberAsync(string containerNumber, CancellationToken ct = default) =>
-        await Db.Containers.Include(c => c.OpenStay)
+        await Db.Containers.Include(c => c.Stays)
             .AsNoTracking()
             .SingleOrDefaultAsync(c => c.Number.Value == containerNumber.Trim().ToUpper(), ct);
 
     public async Task<bool> ExistsByNumberAsync(string containerNumber, CancellationToken ct = default) =>
         await Db.Containers.AsNoTracking()
             .AnyAsync(c => c.Number.Value == containerNumber.Trim().ToUpper(), ct);
+
+    public async Task<IReadOnlyList<Container>> GetByIdsAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        if (ids.Count == 0) return [];
+        return await Db.Containers.AsNoTracking()
+            .Where(container => ids.Contains(container.Id))
+            .OrderBy(container => container.Number.Value)
+            .ToListAsync(ct);
+    }
 
     public async Task<ContainerStay?> GetOpenStayAsync(Guid containerId, CancellationToken ct = default) =>
         await Db.ContainerStays.AsNoTracking()
@@ -36,11 +47,11 @@ public sealed class ContainerRepository(AppDbContext db)
     {
         ValidatePage(page, pageSize);
         return await Db.Containers.AsNoTracking()
-            .Include(c => c.OpenStay)
-            .Where(c => c.OpenStay != null &&
-                c.OpenStay.Status == StayStatus.InYard &&
-                c.OpenStay.CurrentPosition != null &&
-                c.OpenStay.CurrentPosition.BlockCode == blockCode.Trim().ToUpper())
+            .Include(c => c.Stays)
+            .Where(c => c.Stays.Any(stay =>
+                stay.Status == StayStatus.InYard &&
+                stay.CurrentPosition != null &&
+                stay.CurrentPosition.BlockCode == blockCode.Trim().ToUpper()))
             .OrderBy(c => c.Number.Value)
             .Skip((page - 1) * pageSize).Take(pageSize)
             .ToListAsync(ct);
@@ -49,14 +60,14 @@ public sealed class ContainerRepository(AppDbContext db)
     public async Task<Container?> GetAtPositionAsync(
         string blockCode, int bay, int row, int tier, CancellationToken ct = default) =>
         await Db.Containers.AsNoTracking()
-            .Include(c => c.OpenStay)
-            .SingleOrDefaultAsync(c => c.OpenStay != null &&
-                c.OpenStay.Status == StayStatus.InYard &&
-                c.OpenStay.CurrentPosition != null &&
-                c.OpenStay.CurrentPosition.BlockCode == blockCode.Trim().ToUpper() &&
-                c.OpenStay.CurrentPosition.Bay == bay &&
-                c.OpenStay.CurrentPosition.Row == row &&
-                c.OpenStay.CurrentPosition.Tier == tier, ct);
+            .Include(c => c.Stays)
+            .SingleOrDefaultAsync(c => c.Stays.Any(stay =>
+                stay.Status == StayStatus.InYard &&
+                stay.CurrentPosition != null &&
+                stay.CurrentPosition.BlockCode == blockCode.Trim().ToUpper() &&
+                stay.CurrentPosition.Bay == bay &&
+                stay.CurrentPosition.Row == row &&
+                stay.CurrentPosition.Tier == tier), ct);
 
     public async Task<int> AssignSlotsAsync(
         IReadOnlyCollection<Guid> slotIds, Guid containerId, ContainerSize size,
@@ -68,10 +79,11 @@ public sealed class ContainerRepository(AppDbContext db)
         if (distinctSlotIds.Length != slotIds.Count) return 0;
 
         return await Db.YardSlots
-            .Where(s => distinctSlotIds.Contains(s.Id) && !s.IsOccupied)
+            .Where(s => distinctSlotIds.Contains(s.Id) && !s.IsOccupied && s.ReservedForMovementId == null)
             .Where(_ => Db.YardSlots.Count(candidate => distinctSlotIds.Contains(candidate.Id)) == distinctSlotIds.Length)
             .Where(_ => !Db.YardSlots.Any(candidate =>
-                distinctSlotIds.Contains(candidate.Id) && candidate.IsOccupied))
+                distinctSlotIds.Contains(candidate.Id) &&
+                (candidate.IsOccupied || candidate.ReservedForMovementId != null)))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(s => s.IsOccupied, true)
                 .SetProperty(s => s.ContainerId, containerId)
