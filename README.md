@@ -1,62 +1,82 @@
-# LocDang Depot Management
+# LocDang-DepotManagement
 
-A personal practice project for managing container-depot operations: gate-in, yard placement, container stays, condition updates, relocation, and gate-out. This project is not affiliated with any company.
-
-## Features
-
-- Manage physical (`Only20`, `Only40`, `Mixed`) and virtual yard blocks.
-- Validate container numbers and allocate positions by bay, row, and tier.
-- Track gate-in, stays, condition/grade changes, movements, and gate-out.
-- Manage Delivery Orders and check order expiry and release quantities.
-- Authenticate API users with JWT and role-based authorization.
-
-The repository contains the .NET backend and tests. An Angular frontend and initial user/LineOperator seed data were not found.
-
-## Tech stack
-
-| Technology | Version |
-|---|---|
-| .NET / ASP.NET Core | `net8.0` |
-| Entity Framework Core | `8.0.10` |
-| SQL Server | Not pinned |
-| Swagger / Swashbuckle | `6.6.2` |
-
-## Run locally
-
-Requirements: .NET SDK capable of building `net8.0` and a reachable SQL Server instance.
-
-From the repository root, configure local secrets (example uses Windows authentication):
-
-```powershell
-dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=localhost;Database=DepotManagementDb;Trusted_Connection=True;TrustServerCertificate=True;MultipleActiveResultSets=true" --project .\LocDang-DepotManagement\LocDang-DepotManagement.csproj
-dotnet user-secrets set "Jwt:Issuer" "LocDang-DepotManagement" --project .\LocDang-DepotManagement\LocDang-DepotManagement.csproj
-dotnet user-secrets set "Jwt:Audience" "LocDang-DepotManagement" --project .\LocDang-DepotManagement\LocDang-DepotManagement.csproj
-dotnet user-secrets set "Jwt:Key" "<use-a-secure-local-signing-key>" --project .\LocDang-DepotManagement\LocDang-DepotManagement.csproj
-dotnet ef database update --project .\LocDang-DepotManagement\LocDang-DepotManagement.csproj --startup-project .\LocDang-DepotManagement\LocDang-DepotManagement.csproj
-dotnet run --project .\LocDang-DepotManagement\LocDang-DepotManagement.csproj --launch-profile http
-```
-
-Swagger UI: [http://localhost:5285/swagger](http://localhost:5285/swagger) (Development profile). Use EF CLI `8.0.10` with the EF Core 8 project.
-
-Run backend tests:
-
-```powershell
-dotnet test .\CleanArchitecture.UnitTests\CleanArchitecture.UnitTests.csproj
-```
-
-The four SQL Server concurrency tests are skipped unless `DEPOT_TEST_SQLSERVER` is set. Run them against a dedicated test SQL Server; they create and drop temporary databases:
-
-```powershell
-$env:DEPOT_TEST_SQLSERVER = "Server=localhost;Database=master;Trusted_Connection=True;TrustServerCertificate=True"
-dotnet test .\CleanArchitecture.UnitTests\CleanArchitecture.UnitTests.csproj --filter FullyQualifiedName~SqlServerConcurrencyTests
-```
-
-## Documentation
-
-- [API testing guide](docs/API-TEST-GUIDE.md): request examples, end-to-end container workflow, SQL checks, and safe test-data cleanup.
-- Business-rule source BR-10-07 was not found in the repository. Mixed-block placement behavior is therefore based on the current implementation and has not been verified against that document.
+A backend service for managing a container depot: tracking containers, yard
+blocks/slots, container stays, delivery orders, line operators, equipment
+movements, and audit/user accounts. Built with ASP.NET Core 8 (Web API) and
+Entity Framework Core (SQL Server), following a Clean Architecture layout.
 
 ## Project structure
 
-- `LocDang-DepotManagement/` — layered backend API, application services, domain rules, and EF Core persistence.
-- `CleanArchitecture.UnitTests/` — unit and SQL Server concurrency tests.
+```
+LocDang-DepotManagement/
+├── Domain/            # Entities, value objects, enums, domain errors/exceptions
+│   └── Entities/       Audits, Containers, LineOperators, Movements, Orders, Users, Yard
+├── Application/        # Interfaces consumed by the domain/infrastructure (repositories, UoW)
+├── Infrastructure/     # EF Core DbContext, entity configurations, migrations, repositories
+├── Controllers/        # ASP.NET Core API controllers
+└── Program.cs          # App startup/composition root
+
+CleanArchitecture.UnitTests/  # xUnit tests for domain rules and architecture conventions
+```
+
+The repository layer (`Infrastructure/Persistence/Repositories` + matching
+interfaces under `Application/Interfaces`) and the Unit of Work are the
+current focus of `dev`. Application/service-layer features (auth, JWT,
+password hashing, business workflows) are developed separately and merged in
+afterwards.
+
+## Prerequisites
+
+- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
+- SQL Server (local instance or Docker container)
+
+## Getting started
+
+1. **Clone the repository**
+
+   ```powershell
+   git clone https://github.com/TechSphereX-Edu-SE/LocDang-DepotManagement-Backend.git
+   cd LocDang-DepotManagement-Backend
+   ```
+
+2. **Configure the database connection**
+
+   Update the `ConnectionStrings:DefaultConnection` value in
+   `LocDang-DepotManagement/appsettings.json` (or
+   `appsettings.Development.json`) to point to your SQL Server instance.
+
+3. **Apply EF Core migrations**
+
+   ```powershell
+   dotnet tool install --global dotnet-ef   # first time only
+   dotnet ef database update --project LocDang-DepotManagement
+   ```
+
+4. **Run the API**
+
+   ```powershell
+   dotnet run --project LocDang-DepotManagement
+   ```
+
+   In development mode, Swagger UI is available at `/swagger` for exploring
+   the available endpoints.
+
+5. **Run the tests**
+
+   ```powershell
+   dotnet test
+   ```
+
+## Adding a new migration
+
+After changing an entity or its EF configuration:
+
+```powershell
+dotnet ef migrations add <MigrationName> --project LocDang-DepotManagement
+dotnet ef database update --project LocDang-DepotManagement
+```
+
+## Contributing
+
+- Branch from `dev` and keep changes scoped to a single layer/concern per PR.
+- Run `dotnet build` and `dotnet test` before pushing.

@@ -1,6 +1,5 @@
 using CleanArchitecture.Infrastructure.Persistence;
 using CleanArchitecture.Infrastructure.Persistence.Repositories;
-using CleanArchitecture.Infrastructure.Services;
 using LocDang_DepotManagement.Application.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -28,8 +27,6 @@ public static class DependencyInjection
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IAuditLogRepository, AuditLogRepository>();
         services.AddScoped<IMovementRepository, MovementRepository>();
-        services.AddSingleton<IJwtTokenGenerator, JwtTokenGeneratorService>();
-        services.AddSingleton<IPasswordHasher, PasswordHasherService>();
 
         return services;
     }
