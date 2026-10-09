@@ -131,5 +131,8 @@ internal sealed class ContainerStayConfiguration : IEntityTypeConfiguration<Cont
             pos.Property(p => p.IsVirtual)
                 .IsRequired();
         });
+        builder.Navigation(cs => cs.PositionHistory)
+            .HasField("positionHistory")
+            .UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }

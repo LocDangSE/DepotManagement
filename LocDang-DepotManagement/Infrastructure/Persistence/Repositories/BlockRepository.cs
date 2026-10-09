@@ -9,13 +9,21 @@ public sealed class BlockRepository(AppDbContext db)
     : Repository<Block>(db), IBlockRepository
 {
     public async Task<Block?> GetForUpdateAsync(Guid id, CancellationToken ct = default) =>
-        await Db.Blocks.Include(block => block.Slots)
+        await Db.Blocks
+            .FromSqlInterpolated($"SELECT * FROM [Blocks] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}")
+            .AsNoTracking()
+            .Include(block => block.Slots)
             .SingleOrDefaultAsync(block => block.Id == id, ct);
 
     public override async Task<Block?> GetByIdAsync(Guid id, CancellationToken ct = default) =>
         await Db.Blocks.AsNoTracking()
             .Include(block => block.Slots)
             .SingleOrDefaultAsync(block => block.Id == id, ct);
+
+    public override async Task<IReadOnlyList<Block>> ListAsync(CancellationToken ct = default) =>
+        await Db.Blocks.AsNoTracking()
+            .Include(block => block.Slots)
+            .ToListAsync(ct);
 
     public async Task<Block?> FindByCodeAsync(string blockCode, CancellationToken ct = default) =>
         await Db.Blocks.AsNoTracking().Include(block => block.Slots).SingleOrDefaultAsync(

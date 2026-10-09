@@ -91,5 +91,8 @@ internal sealed class ContainerConfiguration : IEntityTypeConfiguration<Containe
             .HasForeignKey("ContainerId")
             .OnDelete(DeleteBehavior.Cascade)
             .HasConstraintName("FK_ContainerStays_Containers_ContainerId");
+        builder.Navigation(c => c.Stays)
+            .HasField("stays")
+            .UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }

@@ -781,6 +781,10 @@ namespace LocDang_DepotManagement.Infrastructure.Persistence.Migrations
 
                             b1.HasKey("YardSlotId");
 
+                            b1.HasIndex("BlockCode", "Bay", "Row", "Tier")
+                                .IsUnique()
+                                .HasDatabaseName("UX_YardSlots_BlockPosition");
+
                             b1.ToTable("YardSlots");
 
                             b1.WithOwner()

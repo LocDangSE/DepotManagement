@@ -99,6 +99,8 @@ public sealed class Block
         var positions = size == ContainerSize.Feet40 ? BayPair.FromEvenBay(position.Bay) : null;
         if (positions is not null && positions.SecondOddBay > OddBayCount) throw new DomainException(ErrorCodes.BusinessRule04, "A 40ft container must fit in an available bay pair.");
         var required = size == ContainerSize.Feet40 ? new[] { positions!.FirstOddBay, positions.SecondOddBay } : new[] { position.Bay };
+        if (required.Any(bay => !HasSupportBelow(bay, position.Row, position.Tier)))
+            throw new DomainException(ErrorCodes.BusinessRule04, "A container above tier 1 must be supported by a container directly below.");
         if (required.Any(bay =>
         {
             var slot = GetOrCreate(YardPosition.Create(Code, bay, position.Row, position.Tier));
@@ -127,6 +129,8 @@ public sealed class Block
         {
             bays = [position.Bay];
         }
+        if (bays.Any(bay => !HasSupportBelow(bay, position.Row, position.Tier)))
+            throw new DomainException(ErrorCodes.BusinessRule13, "A container above tier 1 must be supported by a container directly below.");
         if (bays.Any(bay => bay > OddBayCount))
             throw new DomainException(ErrorCodes.BusinessRule13, "Target location is outside the block.");
         var targetSlots = bays.Select(bay => GetOrCreate(YardPosition.Create(Code, bay, position.Row, position.Tier))).ToArray();
@@ -160,40 +164,79 @@ public sealed class Block
         if (IsVirtual || !CanAccept(size)) return null;
         if (size == ContainerSize.Feet40)
         {
-            for (var tier = 1; tier <= MaxTier; tier++) for (var bay = 2; bay <= OddBayCount && BayPair.FromEvenBay(bay).SecondOddBay <= OddBayCount; bay += 2) for (var row = 1; row <= RowCount; row++)
-                if (IsSlotFree(YardPosition.Create(Code, bay * 2 - 3, row, tier)) && IsSlotFree(YardPosition.Create(Code, bay * 2 - 1, row, tier))) return YardPosition.Create(Code, bay, row, tier);
+            for (var tier = 1; tier <= MaxTier; tier++)
+                for (var row = 1; row <= RowCount; row++)
+                    for (var bay = 2; bay <= OddBayCount && BayPair.FromEvenBay(bay).SecondOddBay <= OddBayCount; bay += 2)
+                    {
+                        var pair = BayPair.FromEvenBay(bay);
+                        if (IsSlotFree(YardPosition.Create(Code, pair.FirstOddBay, row, tier)) &&
+                            IsSlotFree(YardPosition.Create(Code, pair.SecondOddBay, row, tier)) &&
+                            HasSupportBelow(pair.FirstOddBay, row, tier) &&
+                            HasSupportBelow(pair.SecondOddBay, row, tier))
+                            return YardPosition.Create(Code, bay, row, tier);
+                    }
         }
         else
         {
             if (Type == BlockType.Mixed)
             {
-                // BR-10 strategy 1: complete an adjacent pair before selecting an unpaired bay.
-                var adjacent = slots.Where(slot => slot.IsOccupied && slot.OccupiedSize == ContainerSize.Feet20)
-                    .OrderBy(slot => slot.Position.Tier).ThenBy(slot => slot.Position.Bay).ThenBy(slot => slot.Position.Row)
-                    .SelectMany(slot => new[] { slot.Position.Bay - 2, slot.Position.Bay + 2 }
-                        .Where(bay => bay >= 1 && bay <= OddBayCount)
-                        .Select(bay => YardPosition.Create(Code, bay, slot.Position.Row, slot.Position.Tier)))
-                    .FirstOrDefault(position => IsSlotFree(position));
-                if (adjacent is not null) return adjacent;
+                // BR-10 priority 1: fill the remaining half of a broken 40ft cell.
+                for (var tier = 1; tier <= MaxTier; tier++)
+                    for (var row = 1; row <= RowCount; row++)
+                        for (var firstBay = 1; firstBay + 2 <= OddBayCount; firstBay += 4)
+                        {
+                            var pair = new[] { firstBay, firstBay + 2 };
+                            var occupied20 = pair
+                                .Select(bay => slots.SingleOrDefault(slot =>
+                                    slot.Position.Bay == bay &&
+                                    slot.Position.Row == row &&
+                                    slot.Position.Tier == tier))
+                                .Count(slot => slot is { IsOccupied: true, OccupiedSize: ContainerSize.Feet20 });
+                            if (occupied20 != 1) continue;
 
-                // BR-10 strategy 2 is deliberately row-first, unlike carpet-order strategy 3.
-                if (OddBayCount % 2 == 1)
+                            var availableBay = pair.FirstOrDefault(bay =>
+                                IsSlotFree(YardPosition.Create(Code, bay, row, tier)) &&
+                                HasSupportBelow(bay, row, tier));
+                            if (availableBay != 0)
+                                return YardPosition.Create(Code, availableBay, row, tier);
+                        }
+
+                // BR-10 priority 2: the final unpaired odd bay changes with block expansion.
+                var oddBayCount = (OddBayCount + 1) / 2;
+                if (oddBayCount % 2 == 1)
                 {
+                    var unpairedBay = OddBayCount % 2 == 1 ? OddBayCount : OddBayCount - 1;
                     for (var tier = 1; tier <= MaxTier; tier++)
                         for (var row = 1; row <= RowCount; row++)
                         {
-                            var lastBay = YardPosition.Create(Code, OddBayCount, row, tier);
-                            if (IsSlotFree(lastBay)) return lastBay;
+                            var lastBay = YardPosition.Create(Code, unpairedBay, row, tier);
+                            if (IsSlotFree(lastBay) && HasSupportBelow(lastBay.Bay, row, tier))
+                                return lastBay;
                         }
                 }
             }
 
-            // BR-10 strategy 3 and BR-11: tier, bay-pair, then row.
-            for (var tier = 1; tier <= MaxTier; tier++) for (var bay = 1; bay <= OddBayCount; bay += 2) for (var row = 1; row <= RowCount; row++)
-                if (IsSlotFree(YardPosition.Create(Code, bay, row, tier))) return YardPosition.Create(Code, bay, row, tier);
+            // BR-10 priority 3 and BR-11: tier, row, bay pair, then the smaller odd bay.
+            for (var tier = 1; tier <= MaxTier; tier++)
+                for (var row = 1; row <= RowCount; row++)
+                    for (var firstBay = 1; firstBay <= OddBayCount; firstBay += Type == BlockType.Mixed ? 4 : 2)
+                        for (var offset = 0; offset < (Type == BlockType.Mixed ? 2 : 1); offset++)
+                        {
+                            var bay = firstBay + offset * 2;
+                            if (bay > OddBayCount) continue;
+                            var position = YardPosition.Create(Code, bay, row, tier);
+                            if (IsSlotFree(position) && HasSupportBelow(bay, row, tier))
+                                return position;
+                        }
         }
         return null;
     }
+    private bool HasSupportBelow(int bay, int row, int tier) =>
+        tier == 1 || slots.Any(slot =>
+            slot.Position.Bay == bay &&
+            slot.Position.Row == row &&
+            slot.Position.Tier == tier - 1 &&
+            slot.IsOccupied);
     private YardSlot GetOrCreate(YardPosition position) { var slot = slots.SingleOrDefault(s => s.Position.Equals(position)); if (slot is null) { slot = YardSlot.Create(position); slots.Add(slot); } return slot; }
     private void MaterializePhysicalSlots(int firstBay = 1)
     {

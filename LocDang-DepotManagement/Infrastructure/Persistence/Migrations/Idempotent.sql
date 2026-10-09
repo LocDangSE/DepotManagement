@@ -486,3 +486,28 @@ GO
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261008045720_AddUniquePhysicalYardSlotPosition'
+)
+BEGIN
+    CREATE UNIQUE INDEX [UX_YardSlots_BlockPosition] ON [YardSlots] ([Position_BlockCode], [Position_Bay], [Position_Row], [Position_Tier]);
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261008045720_AddUniquePhysicalYardSlotPosition'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261008045720_AddUniquePhysicalYardSlotPosition', N'8.0.10');
+END;
+GO
+
+COMMIT;
+GO
+

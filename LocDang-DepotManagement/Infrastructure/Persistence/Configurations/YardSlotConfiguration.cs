@@ -44,6 +44,10 @@ internal sealed class YardSlotConfiguration : IEntityTypeConfiguration<YardSlot>
             pos.Property(p => p.IsVirtual)
                 .IsRequired()
                 .HasColumnName("Position_IsVirtual");
+
+            pos.HasIndex(p => new { p.BlockCode, p.Bay, p.Row, p.Tier })
+                .IsUnique()
+                .HasDatabaseName("UX_YardSlots_BlockPosition");
         });
 
         builder.Property(ys => ys.IsOccupied)

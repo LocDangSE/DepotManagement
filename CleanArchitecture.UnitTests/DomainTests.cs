@@ -132,7 +132,7 @@ public sealed class DomainTests
         }
 
         [Fact]
-        public void MixedBlockUsesLastBayRowBeforeTierStrategy()
+        public void MixedBlockUnpairedBayUsesTierBeforeRow()
         {
             var block = Block.Create("MIX17", BlockType.Mixed, 17, 2, 2);
             FillExcept(block, (17, 2, 1), (17, 1, 2));
@@ -141,12 +141,134 @@ public sealed class DomainTests
         }
 
         [Fact]
-        public void MixedBlockCarpetStrategyUsesTierBeforeRow()
+        public void MixedBlockBrokenCellUsesRowBeforeBay()
+        {
+            var block = Block.Create("MIX09", BlockType.Mixed, 9, 2, 2);
+            FillExcept(block, (3, 2, 1), (3, 1, 2), (7, 1, 1), (7, 2, 1));
+
+            Assert.Equal(YardPosition.Create("MIX09", 7, 1, 1), block.FindAvailablePosition(ContainerSize.Feet20));
+        }
+
+        [Fact]
+        public void MixedBlockChoosesSmallerOddBayWithinBrokenCell()
+        {
+            var block = Block.Create("MIX05", BlockType.Mixed, 5, 1, 1);
+            block.Occupy(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create("MIX05", 3, 1, 1));
+
+            Assert.Equal(YardPosition.Create("MIX05", 1, 1, 1), block.FindAvailablePosition(ContainerSize.Feet20));
+        }
+
+        [Fact]
+        public void MixedBlockBrokenCellUsesSmallestRowWithinThePair()
+        {
+            var block = Block.Create("MIX04", BlockType.Mixed, 4, 2, 1);
+            block.Occupy(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create("MIX04", 1, 1, 1));
+            block.Occupy(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create("MIX04", 1, 2, 1));
+
+            Assert.Equal(YardPosition.Create("MIX04", 3, 1, 1), block.FindAvailablePosition(ContainerSize.Feet20));
+        }
+
+        [Fact]
+        public void MixedBlockPrioritizesRowBeforeBayWithinTier()
+        {
+            var block = Block.Create("MIX09", BlockType.Mixed, 9, 2, 1);
+            for (var bay = 1; bay <= 9; bay += 2)
+                for (var row = 1; row <= 2; row++)
+                    if ((bay, row) is not (1, 2) and not (5, 1))
+                        block.Reserve(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create("MIX09", bay, row, 1));
+
+            Assert.Equal(YardPosition.Create("MIX09", 5, 1, 1), block.FindAvailablePosition(ContainerSize.Feet20));
+        }
+
+        [Fact]
+        public void MixedBlockPrioritizesTierBeforeRowInUnpairedBay()
+        {
+            var block = Block.Create("MIX10", BlockType.Mixed, 10, 2, 2);
+            for (var bay = 1; bay <= 9; bay += 2)
+                for (var row = 1; row <= 2; row++)
+                    if ((bay, row) is not (9, 1) and not (9, 2))
+                        block.Reserve(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create("MIX10", bay, row, 1));
+            block.Occupy(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create("MIX10", 9, 1, 1));
+
+            Assert.Equal(YardPosition.Create("MIX10", 9, 2, 1), block.FindAvailablePosition(ContainerSize.Feet20));
+        }
+
+        [Fact]
+        public void MixedBlockCarpetFallbackSelectsSmallerOddBayInAnIntactCell()
         {
             var block = Block.Create("MIX04", BlockType.Mixed, 4, 2, 2);
-            FillExcept(block, (3, 2, 1), (3, 1, 2));
+            FillExcept(block, (1, 1, 1), (3, 1, 1));
 
-            Assert.Equal(YardPosition.Create("MIX04", 3, 2, 1), block.FindAvailablePosition(ContainerSize.Feet20));
+            Assert.Equal(YardPosition.Create("MIX04", 1, 1, 1), block.FindAvailablePosition(ContainerSize.Feet20));
+        }
+
+        [Fact]
+        public void MixedBlockCanSelectBayAddedByExpansionAsNewUnpairedBay()
+        {
+            var block = Block.Create("MIX04", BlockType.Mixed, 4, 1, 1);
+            FillExcept(block);
+            Assert.Null(block.FindAvailablePosition(ContainerSize.Feet20));
+
+            block.ExpandBays(2);
+
+            Assert.Equal(YardPosition.Create("MIX04", 5, 1, 1), block.FindAvailablePosition(ContainerSize.Feet20));
+        }
+
+        [Fact]
+        public void MixedBlockDoesNotSelectUpperSlotWithoutSupport()
+        {
+            var block = Block.Create("MIX04", BlockType.Mixed, 4, 1, 2);
+            block.Reserve(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create("MIX04", 1, 1, 1));
+            block.Reserve(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create("MIX04", 3, 1, 1));
+
+            Assert.Null(block.FindAvailablePosition(ContainerSize.Feet20));
+        }
+
+        [Fact]
+        public void MixedBlockSelectsSupportedSlotAtMaxTier()
+        {
+            var block = Block.Create("MIX04", BlockType.Mixed, 4, 1, 2);
+            block.Occupy(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create("MIX04", 1, 1, 1));
+            block.Occupy(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create("MIX04", 3, 1, 1));
+            block.Occupy(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create("MIX04", 1, 1, 2));
+
+            Assert.Equal(YardPosition.Create("MIX04", 3, 1, 2), block.FindAvailablePosition(ContainerSize.Feet20));
+        }
+
+        [Fact]
+        public void MixedBlockRejectsUnsupportedPlacementAboveTierOne()
+        {
+            var block = Block.Create("MIX04", BlockType.Mixed, 4, 1, 2);
+
+            Assert.Throws<DomainException>(() =>
+                block.Occupy(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create("MIX04", 3, 1, 2)));
+        }
+
+        [Fact]
+        public void FortyFootPlacementRequiresBothLowerSlotsToBeOccupied()
+        {
+            var block = Block.Create("ONLY40", BlockType.Only40, 4, 1, 2);
+            block.Reserve(Guid.NewGuid(), ContainerSize.Feet40, YardPosition.Create("ONLY40", 2, 1, 1));
+
+            Assert.Null(block.FindAvailablePosition(ContainerSize.Feet40));
+        }
+
+        [Fact]
+        public void FortyFootPlacementCanUseMaxTierWhenBothLowerSlotsAreOccupied()
+        {
+            var block = Block.Create("ONLY40", BlockType.Only40, 4, 1, 2);
+            block.Occupy(Guid.NewGuid(), ContainerSize.Feet40, YardPosition.Create("ONLY40", 2, 1, 1));
+
+            Assert.Equal(YardPosition.Create("ONLY40", 2, 1, 2), block.FindAvailablePosition(ContainerSize.Feet40));
+        }
+
+        [Fact]
+        public void FortyFootPlacementPrioritizesRowBeforeBayWithinTier()
+        {
+            var block = Block.Create("ONLY40", BlockType.Only40, 10, 2, 1);
+            block.Reserve(Guid.NewGuid(), ContainerSize.Feet40, YardPosition.Create("ONLY40", 2, 1, 1));
+
+            Assert.Equal(YardPosition.Create("ONLY40", 4, 1, 1), block.FindAvailablePosition(ContainerSize.Feet40));
         }
 
         [Fact]
@@ -208,7 +330,12 @@ public sealed class DomainTests
             for (var tier = 1; tier <= block.MaxTier; tier++)
                 for (var bay = 1; bay <= block.OddBayCount; bay += 2)
                     for (var row = 1; row <= block.RowCount; row++)
-                        if (!freePositions.Contains((bay, row, tier)))
+                        if (!freePositions.Contains((bay, row, tier)) &&
+                            (tier == 1 || block.Slots.Any(slot =>
+                                slot.Position.Bay == bay &&
+                                slot.Position.Row == row &&
+                                slot.Position.Tier == tier - 1 &&
+                                slot.IsOccupied)))
                             block.Occupy(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create(block.Code, bay, row, tier));
         }
     }

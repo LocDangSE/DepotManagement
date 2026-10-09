@@ -5,6 +5,7 @@ public static class ErrorCodes
     public const string InvalidContainerNumber = "CONTAINER_INVALID_NUMBER";
     public const string InvalidValue = "DOMAIN_INVALID_VALUE";
     public const string AuthenticationFailed = "AUTHENTICATION_FAILED";
+    public const string UsernameAlreadyExists = "USERNAME_ALREADY_EXISTS";
     public const string BusinessRule01 = "BR-01";
     public const string BusinessRule02 = "BR-02";
     public const string BusinessRule03 = "BR-03";

@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using CleanArchitecture.Domain.Constants.Enums;
 using CleanArchitecture.Domain.ValueObjects;
 
@@ -6,8 +7,9 @@ namespace CleanArchitecture.Domain.Entities.Containers;
 public sealed class Container
 {
     private readonly List<ContainerStay> stays = [];
-    private Container(Guid id, ContainerNumber number, ContainerType type, IsoCode isoCode, ContainerSize size, Weight maxWeight, Weight tareWeight, DateOnly manufactureDate, Guid ownerId, ContainerCondition condition) { Id = id; Number = number; Type = type; IsoCode = isoCode; Size = size; MaxWeight = maxWeight; TareWeight = tareWeight; DateOfManufacture = manufactureDate; OwnerId = ownerId; Condition = condition; }
-    private Container() { Number = null!; IsoCode = null!; MaxWeight = null!; TareWeight = null!; } // EF Core
+    private readonly ReadOnlyCollection<ContainerStay> readOnlyStays;
+    private Container(Guid id, ContainerNumber number, ContainerType type, IsoCode isoCode, ContainerSize size, Weight maxWeight, Weight tareWeight, DateOnly manufactureDate, Guid ownerId, ContainerCondition condition) { Id = id; Number = number; Type = type; IsoCode = isoCode; Size = size; MaxWeight = maxWeight; TareWeight = tareWeight; DateOfManufacture = manufactureDate; OwnerId = ownerId; Condition = condition; readOnlyStays = stays.AsReadOnly(); }
+    private Container() { Number = null!; IsoCode = null!; MaxWeight = null!; TareWeight = null!; readOnlyStays = stays.AsReadOnly(); } // EF Core
     public Guid Id { get; private set; }
     public ContainerNumber Number { get; private set; }
     public ContainerType Type { get; private set; }
@@ -18,7 +20,7 @@ public sealed class Container
     public DateOnly DateOfManufacture { get; private set; }
     public Guid OwnerId { get; private set; }
     public ContainerCondition Condition { get; private set; }
-    public IReadOnlyCollection<ContainerStay> Stays => stays.AsReadOnly();
+    public IReadOnlyCollection<ContainerStay> Stays => readOnlyStays;
     public ContainerStay? OpenStay =>
         stays.FirstOrDefault(stay => stay.Status != StayStatus.Released) ??
         stays.OrderByDescending(stay => stay.Inbound.OccurredOn).FirstOrDefault();

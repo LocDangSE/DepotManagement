@@ -1,5 +1,6 @@
 using CleanArchitecture.Domain.Constants.Enums;
 using CleanArchitecture.Domain.Entities.Containers;
+using CleanArchitecture.Domain.ValueObjects;
 using LocDang_DepotManagement.Application.Interfaces;
 using Microsoft.EntityFrameworkCore;
 
@@ -8,18 +9,34 @@ namespace CleanArchitecture.Infrastructure.Persistence.Repositories;
 public sealed class ContainerRepository(AppDbContext db)
     : Repository<Container>(db), IContainerRepository
 {
+    public override async Task<IReadOnlyList<Container>> ListAsync(CancellationToken ct = default) =>
+        await Db.Containers.AsNoTracking().Include(c => c.Stays)
+            .OrderBy(c => c.Number)
+            .ToListAsync(ct);
+
     public override async Task<Container?> GetByIdAsync(Guid id, CancellationToken ct = default) =>
         await Db.Containers.AsNoTracking().Include(c => c.Stays)
             .SingleOrDefaultAsync(c => c.Id == id, ct);
 
-    public async Task<Container?> FindByNumberAsync(string containerNumber, CancellationToken ct = default) =>
-        await Db.Containers.Include(c => c.Stays)
+    public async Task<Container?> FindByNumberAsync(string containerNumber, CancellationToken ct = default)
+    {
+        if (!ContainerNumber.TryParse(containerNumber, out var number)) return null;
+        return await Db.Containers.Include(c => c.Stays)
             .AsNoTracking()
-            .SingleOrDefaultAsync(c => c.Number.Value == containerNumber.Trim().ToUpper(), ct);
+            .SingleOrDefaultAsync(c => c.Number == number, ct);
+    }
 
-    public async Task<bool> ExistsByNumberAsync(string containerNumber, CancellationToken ct = default) =>
-        await Db.Containers.AsNoTracking()
-            .AnyAsync(c => c.Number.Value == containerNumber.Trim().ToUpper(), ct);
+    public async Task<Container?> GetForUpdateByNumberAsync(string containerNumber, CancellationToken ct = default) =>
+        await Db.Containers
+            .FromSqlInterpolated($"SELECT * FROM [Containers] WITH (UPDLOCK, HOLDLOCK) WHERE [ContainerNumber] = {containerNumber.Trim().ToUpperInvariant()}")
+            .Include(container => container.Stays)
+            .SingleOrDefaultAsync(ct);
+
+    public async Task<bool> ExistsByNumberAsync(string containerNumber, CancellationToken ct = default)
+    {
+        if (!ContainerNumber.TryParse(containerNumber, out var number)) return false;
+        return await Db.Containers.AsNoTracking().AnyAsync(c => c.Number == number, ct);
+    }
 
     public async Task<IReadOnlyList<Container>> GetByIdsAsync(
         IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
@@ -28,7 +45,7 @@ public sealed class ContainerRepository(AppDbContext db)
         if (ids.Count == 0) return [];
         return await Db.Containers.AsNoTracking()
             .Where(container => ids.Contains(container.Id))
-            .OrderBy(container => container.Number.Value)
+            .OrderBy(container => container.Number)
             .ToListAsync(ct);
     }
 
@@ -52,7 +69,7 @@ public sealed class ContainerRepository(AppDbContext db)
                 stay.Status == StayStatus.InYard &&
                 stay.CurrentPosition != null &&
                 stay.CurrentPosition.BlockCode == blockCode.Trim().ToUpper()))
-            .OrderBy(c => c.Number.Value)
+            .OrderBy(c => c.Number)
             .Skip((page - 1) * pageSize).Take(pageSize)
             .ToListAsync(ct);
     }
