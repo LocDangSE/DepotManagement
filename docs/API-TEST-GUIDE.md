@@ -33,16 +33,38 @@ Content-Type: application/json
 
 The response has `accessToken`, `expiresAtUtc`, `userId`, `username`, and `role`. In Swagger, click **Authorize** and enter the token as a bearer token; for other clients send `Authorization: Bearer <accessToken>`. Mutating requests in this guide require Admin or Operator. `GET /api/audit-logs` and `DELETE /api/yards/blocks/{blockId}` require Admin.
 
-**Bootstrap limitation:** no user or LineOperator seed data, user-management endpoint, or LineOperator-management endpoint was found. The database must already contain an active Admin/Operator user and an active LineOperator provisioned through a trusted local/admin process. No default account is assumed. Find an available LineOperator ID in the isolated test database with:
+### LineOperator endpoints
 
-```sql
-SELECT Id, Code, Name, IsActive
-FROM dbo.LineOperators
-WHERE IsActive = 1
-ORDER BY Code;
-```
+- `GET /api/line-operators`: Returns active LineOperators sorted alphabetically by Name.
+  - Query parameters: `?search=<keyword>` (optional: filters in Code or Name).
+  - Status: `200 OK`.
+  - Response example:
+    ```json
+    [
+      {
+        "id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+        "code": "TSTL",
+        "name": "TST Line",
+        "isActive": true
+      }
+    ]
+    ```
 
-Use that existing `Id` as both `OwnerId` on the test containers and `LineOperatorId` in Gate-In/Delivery Orders. The query prefers active operators; the current create services check that the LineOperator exists but do not separately reject an inactive record. Do not use or create test records in a production database.
+- `POST /api/line-operators`: Creates a new LineOperator (requires Admin or Operator role).
+  - Request body:
+    ```json
+    {
+      "code": "TSTL",
+      "name": "TST Line"
+    }
+    ```
+  - Validation: `code` is required (2-10 uppercase characters), `name` is required (max 200 characters).
+  - Success: `201 Created` with Location header (`/api/line-operators/{id}`) and created DTO.
+  - Error:
+    - `400 Bad Request` (`DOMAIN_INVALID_VALUE`): missing code/name or invalid length.
+    - `409 Conflict` (`LINE_OPERATOR_CODE_ALREADY_EXISTS`): duplicate operator code.
+
+Use that `Id` as both `OwnerId` on the test containers and `LineOperatorId` in Gate-In/Delivery Orders. If the database does not have any LineOperator yet, create one using `POST /api/line-operators`.
 
 ## 2. Test data
 
@@ -61,6 +83,7 @@ These `TSTU` container IDs were calculated and verified with `ContainerNumber.Tr
 | `TSTU0000056` | `Feet20` | `A` | `Normal` | `TSTMIX01-090101` | Starts the next mixed cell |
 | `TSTU0000061` | `Feet20` | `B` | `Normal` | `TSTMIX01-110101` | Fills the broken 40-ft cell at Bays 09/11 |
 | `TSTU0000077` | `Feet40` | `A` | `Normal` | Not placed; used for negative tests | Only20 and over-tier checks |
+| `TSTU0000082` | `Feet20` | `A` | `Normal` | Not placed; used for the covered-container move tests | Blocker for the covered-container move tests |
 
 Equivalent small Python generator (the resulting values were separately checked with the production .NET parser):
 
@@ -79,7 +102,7 @@ def check_digit(first_ten: str) -> str:
     remainder = total % 11
     return "X" if remainder == 10 else str(remainder)
 
-for serial in range(1, 8):
+for serial in range(1, 9):
     base = f"TSTU{serial:06d}"
     print(base + check_digit(base))
 ```
@@ -92,6 +115,7 @@ The exact allocation priorities are those currently in `Block.FindAvailablePosit
 |---|---|
 | Note | Block codes must **not** contain `-` (position codes are `BLOCK-BBRRTT`); a hyphenated code makes Gate-In fail with `422 BR-06`. |
 | Mixed physical block | Code `TSTMIX01`; type `Mixed`; `OddBayCount=14`; `RowCount=1`; `MaxTier=1`; `IsVirtual=false` |
+| Stacking test block | Code `TSTSTACK1`; type `Mixed`; `OddBayCount=1`; `RowCount=1`; `MaxTier=2`; `IsVirtual=false` |
 | Only20 physical block | Code `TST2001`; type `Only20`; `OddBayCount=2`; `RowCount=1`; `MaxTier=1` (one physical odd-bay slot, Bay 01) |
 | Optional virtual block | Code `TSTVIRT01`; type `Mixed`; `IsVirtual=true`; capacity `2` |
 | Valid order | Order number `TST-ORDER-VALID`; expiry `2099-12-31`; items `Dry/Feet20/5` and `Dry/Feet40/1` |
@@ -124,9 +148,97 @@ Expected: `201 Created`; response contains a generated `id`, `code`, `type`, dim
 
 Create the Only20 block for negative tests using the same DTO shape, changing `code` to `TST2001`, `type` to `Only20`, `oddBayCount` to `2`, and the ID/count values to zero. Save its returned `id` as `<only20BlockId>`. Expected: `201 Created`, one physical slot (Bay 01; physical slots are materialized only for odd bays).
 
+Create the stacking test block using the same DTO shape with `code: "TSTSTACK1"`, `type: "Mixed"`, `oddBayCount: 1`, `rowCount: 1`, `maxTier: 2`, `isVirtual: false`, and null `virtualCapacity`. Expected: `201 Created`, two physical slots (Bay 01 at Tiers 01 and 02). Save its returned `id` as `<stackBlockId>`.
+
+Create the Virtual block with `POST /api/yards/blocks`:
+```json
+{
+  "code": "TSTVIRT01",
+  "isVirtual": true,
+  "virtualCapacity": 10
+}
+```
+Expected: `201 Created`; response contains `id`, `code: "TSTVIRT01"`, `isVirtual: true`, `virtualCapacity: 10`, `oddBayCount: 0`, `rowCount: 0`, `maxTier: 0`, `totalSlots: 0`, `occupiedSlots: 0`. Save its returned `id` as `<virtualBlockId>`.
+
+### Step 1.1 — Query blocks, summary, and virtual block containers
+
+1. **List and filter blocks**: `GET /api/yards/blocks?type=Mixed&search=TST`
+   - Parameters:
+     - `type` (optional): `Only20`, `Only40`, `Mixed`, `Virtual`. Invalid type returns `400 Bad Request` (`DOMAIN_INVALID_VALUE`).
+     - `search` (optional): Substring in block code (case-insensitive, trimmed).
+   - Expected: `200 OK` with an array of `BlockSummaryDto` sorted by `code`.
+
+2. **Yard 4-Metrics summary**: `GET /api/yards/summary`
+   - Expected: `200 OK` with `YardSummaryDto`:
+   ```json
+   {
+     "blocks": { "total": 4, "only20": 1, "only40": 0, "mixed": 2, "virtual": 1 },
+     "slots": { "totalSlots": 20, "occupiedSlots": 0, "physicalTotalSlots": 10, "physicalOccupiedSlots": 0, "virtualCapacity": 10, "virtualOccupiedSlots": 0, "occupancyRate": 0.0 },
+     "containers": { "total": 0, "feet20": 0, "feet40": 0 },
+     "deliveryOrders": { "activeCount": 0, "expiringSoonCount": 0 }
+   }
+   ```
+
+3. **Virtual block locations & containers**:
+   - `GET /api/yards/blocks/<virtualBlockId>/locations`: Returns `200 OK` with empty list `[]` (virtual blocks have no physical slots).
+   - `GET /api/yards/blocks/<virtualBlockId>/containers`: Returns `200 OK` with `BlockContainerDto[]` containing containers currently held in the virtual block (`containerId`, `containerNumber`, `size`, `grade`, `condition`, `enteredAt`).
+
+4. **Yard Placement (On Yard Map)**: `POST /api/yards/locations/placements`
+   - Used to confirm container placement at a specific slot from the Yard Map:
+   ```json
+   {
+     "containerNumber": "TSTU0000014",
+     "blockCode": "TSTMIX01",
+     "bay": 1,
+     "row": 1,
+     "tier": 1
+   }
+   ```
+   - Expected: `200 OK` with `YardSlotDto` (`position: "TSTMIX01-010101"`, `isOccupied: true`, `containerId`, `occupiedSize`).
+   - If slot is already occupied: `409 Conflict` (`title: "SLOT_ALREADY_OCCUPIED"`, detail: `"Vị trí đã bị chiếm."`).
+   - If rule violated (e.g., no support below, invalid bay parity): `422 Unprocessable Entity` (`title: "BR-04"`).
+   - If container or block not found: `404 Not Found`.
+
+5. **Location Availability & Candidate Recommendation (BR-09, BR-10, BR-11)**: `GET /api/yards/locations/availability`
+   - Used by Yard Map ("Gate-In · gợi ý vị trí") to suggest the next optimal placement location.
+   - **Parameters**:
+     - `size` (required, string): `Feet20` or `Feet40`. If omitted or invalid: `400 Bad Request` (`DOMAIN_INVALID_VALUE`).
+     - `blockCode` (optional, string): Scope candidate search to a specific block.
+       - If block not found: `404 Not Found`.
+       - If specified block is Virtual: `422 Unprocessable Entity` (`BR-04`, `"Virtual blocks do not have physical slots."`).
+       - If specified block cannot accept container size (e.g., `Only20` with `Feet40`): `422 Unprocessable Entity` (`BR-01`, `"Block cannot accept this container size."`).
+   - **Business Rules**:
+     - **BR-09 (Block Priority)**:
+       - `Feet20`: Prioritizes `Only20` blocks first, then falls back to `Mixed`.
+       - `Feet40`: Prioritizes `Only40` blocks first, then falls back to `Mixed`.
+       - Virtual blocks are never selected for physical placement.
+     - **BR-10 & BR-11 (Placement Order within Block)**:
+       - **Mixed Blocks (Carpet Laying Principle)**:
+         - `Feet20`: Follows BR-10: (1) Half-filled bay pair containing a 20ft container, (2) Terminal unpaired odd bay if block oddBayCount is odd, (3) Carpet laying in empty pairs (Tier thấp -> Cặp Bay nhỏ -> Row nhỏ).
+         - `Feet40`: Follows BR-11 carpet laying: `Tier` (thấp -> cao) -> `BayPair` (nhỏ -> lớn) -> `Row` (nhỏ -> lớn).
+           - Any bay pair containing a 20ft container in either bay is skipped for 40ft (BR-07).
+           - Tiers above 1 require both underlying odd bays (`FirstOddBay` and `SecondOddBay`) at `tier - 1` to be occupied.
+       - **Only40 Blocks**:
+         - Order: `Tier` (thấp -> cao) -> `Row` (nhỏ -> lớn) -> `BayPair` (nhỏ -> lớn).
+     - **40ft Bay Representation**:
+       - For 40ft containers, candidate `bay` is returned as an **even bay** representing the bay pair (`FirstOddBay = 2*bay - 3`, `SecondOddBay = 2*bay - 1`). E.g., `bay: 2` represents physical bays 01 and 03; `bay: 4` represents physical bays 05 and 07.
+       - Client submits this exact `bay` to `POST /api/yards/locations/placements` without conversion.
+   - **Expected response (`200 OK`)**:
+     ```json
+     {
+       "blockCode": "TSTMIX01",
+       "bay": 2,
+       "row": 1,
+       "tier": 1,
+       "isPreferred": true,
+       "position": "TSTMIX01-020101"
+     }
+     ```
+   - If no slot is available: `409 Conflict` (`title: "No placement available"`, detail: `"No valid physical slot is currently available for this container size."`).
+
 ### Step 2 — Register test containers
 
-Gate-In requires an existing Container, so create the six placement containers and the separate negative-test container first with `POST /api/containers` (Admin or Operator). The body follows `ContainerCreateRequest`:
+Gate-In requires an existing Container, so create the six placement containers, the negative-test container, and the blocker-test container first with `POST /api/containers` (Admin or Operator). The body follows `ContainerCreateRequest`:
 
 ```json
 {
@@ -141,7 +253,7 @@ Gate-In requires an existing Container, so create the six placement containers a
 }
 ```
 
-Expected: `201 Created`; response includes `containerNumber`, `type`, `isoCode`, `size`, weights, `ownerId`, and `lifecycle` (null before Gate-In). Repeat for every number in the test-data table, replacing `containerNumber` and `size` with the exact table values; use `Feet40` for `TSTU0000035` and `TSTU0000077`, and use `isoCode: "45G1"` for those 40-ft examples. Use the same existing LineOperator ID for each record. All six placement records plus the negative-test record must be new; duplicate container numbers are rejected.
+Expected: `201 Created`; response includes `containerNumber`, `type`, `isoCode`, `size`, weights, `ownerId`, and `lifecycle` (null before Gate-In). Repeat for every number in the test-data table, replacing `containerNumber` and `size` with the exact table values; use `Feet40` for `TSTU0000035` and `TSTU0000077`, and use `isoCode: "45G1"` for those 40-ft examples. Use the same existing LineOperator ID for each record. All six placement records plus both negative/blocker test records must be new; duplicate container numbers are rejected.
 
 ### Step 3 — Gate-In the first two 20-foot containers
 
@@ -309,7 +421,8 @@ The staged flow requires virtual capacity even though the final destination is p
 
 ## 4. Negative tests
 
-Run occupancy-dependent cases before releasing the test containers. Domain-rule errors use `422`; invalid values use `400`; no placement from the availability endpoint is `409`. Error bodies are `application/problem+json`.
+Run each occupancy-dependent case while its involved containers are active and before releasing them. Domain-rule errors use `422`; invalid values use `400`; no placement from the availability endpoint is `409`. Error bodies are `application/problem+json`.
+Run the no-free-candidate row immediately after Step 4, while all six placement containers still occupy `TSTMIX01`; Steps 8 and 10 later release or move containers.
 
 | Situation | Request | Expected response |
 |---|---|---|
@@ -325,10 +438,89 @@ Run occupancy-dependent cases before releasing the test containers. Domain-rule 
 | Out-of-range coordinate | `GET /api/yards/blocks/<mixedBlockId>/locations/0/1/1` | `422`; `BR-06`, detail `Yard position components must be between 1 and 99.` |
 | Malformed `BLOCK-010203` position string | `GET /api/yards/blocks/<mixedBlockId>/locations/TSTMIX01-010101` | `404` route mismatch: this API accepts integer route segments, not a position-code string. `YardPosition.Parse` is not exposed as a controller request contract. |
 | No free candidate after filling the Mixed block | `GET /api/yards/locations/availability?size=Feet20&blockCode=TSTMIX01` after all six placed test containers occupy all seven slots | `409`; title `No placement available`, detail `No valid physical slot is currently available for this container size.` |
+| Invalid container size query parameter | `GET /api/yards/locations/availability?size=InvalidSize` | `400`; `title: "DOMAIN_INVALID_VALUE"`, detail `Container size is required and must be Feet20 or Feet40.` |
+| Availability query for virtual block | `GET /api/yards/locations/availability?size=Feet40&blockCode=TSTVIRT01` | `422`; `title: "BR-04"`, detail `Virtual blocks do not have physical slots.` |
+| Availability query for incompatible block | `GET /api/yards/locations/availability?size=Feet40&blockCode=TST2001` | `422`; `title: "BR-01"`, detail `Block cannot accept this container size.` |
+| Invalid block type query parameter | `GET /api/yards/blocks?type=NonExistentType` | `400`; `title: "DOMAIN_INVALID_VALUE"`, detail `Invalid block type filter. Valid values: Only20, Only40, Mixed, Virtual.` |
+| Virtual block with zero or negative capacity | `POST /api/yards/blocks` with `isVirtual: true, virtualCapacity: 0` | `422`; `title: "BR-06"`, detail `Virtual block capacity must be a positive integer.` |
+| Virtual block with physical dimensions | `POST /api/yards/blocks` with `isVirtual: true, virtualCapacity: 5, oddBayCount: 14` | `422`; `title: "BR-06"`, detail `Virtual block cannot have physical dimensions (bay, row, tier).` |
+| Physical block with virtual capacity | `POST /api/yards/blocks` with `isVirtual: false, virtualCapacity: 5, oddBayCount: 14, rowCount: 1, maxTier: 1` | `422`; `title: "BR-06"`, detail `Physical block cannot have virtual capacity.` |
+| Resize virtual block | `PUT /api/yards/blocks/<virtualBlockId>` with any resize request | `422`; `title: "BR-08"`, detail `Virtual blocks cannot be resized.` |
+| Placement into occupied slot | `POST /api/yards/locations/placements` targeting `TSTMIX01-010101` when occupied | `409`; `title: "SLOT_ALREADY_OCCUPIED"`, detail `Vị trí đã bị chiếm.` |
 
 The Gate-Out examples require an `outbound` object with non-empty `reference`, and valid `TransportKind` enum values such as `Truck`. The service checks for a stay/order before mutation; no release is expected from these failing requests.
 
+### Container covered from above — removal and move must be blocked
+
+Run this after Step 10's successful direct and staged move examples and after the negative placement checks above. `TSTU000002X` must still be active at `TSTMIX01-030101`; the failed placement tests do not create a stay for `TSTU0000082`.
+
+1. Move `TSTU000002X` into the isolated stacking block with `PUT /api/lifecycle/TSTU000002X/move`:
+
+```json
+{
+  "blockCode": "TSTSTACK1",
+  "bay": 1,
+  "row": 1,
+  "tier": 1
+}
+```
+
+Expected: `200 OK`, `currentPosition: "TSTSTACK1-010101"`.
+2. Gate-In `TSTU0000082` (20 ft) into `<stackBlockId>` explicitly at Bay 01, Row 01, Tier 02, using a unique inbound reference. Expected: `201 Created`, `currentPosition: "TSTSTACK1-010201"`. It is directly above `TSTU000002X`.
+3. Confirm the obstruction using `GET /api/retrieval/TSTU000002X/blocking`. Expected: one blocker, `TSTU0000082`, at `TSTSTACK1-010201`. `GET /api/retrieval/TSTU000002X/plan` should also list that blocker and a relocation step for it.
+4. Try a direct move of the covered container to the free Only20 slot:
+
+```http
+PUT /api/lifecycle/TSTU000002X/move
+Content-Type: application/json
+```
+
+```json
+{
+  "blockCode": "TST2001",
+  "bay": 1,
+  "row": 1,
+  "tier": 1
+}
+```
+
+Expected: `422 Unprocessable Entity`, `title: "BR-13"`, `detail: "Blocking containers must be relocated before moving."` `GET /api/lifecycle/TSTU000002X` must still report `TSTSTACK1-010101`.
+5. Try the staged path with the same source and target by posting to `/api/lifecycle/TSTU000002X/relocation`:
+
+```json
+{
+  "containerNumber": "TSTU000002X",
+  "fromBlockCode": "TSTSTACK1",
+  "fromBay": 1,
+  "fromRow": 1,
+  "fromTier": 1,
+  "toBlockCode": "TST2001",
+  "toBay": 1,
+  "toRow": 1,
+  "toTier": 1
+}
+```
+
+Expected: the same `422 BR-13` detail. The lifecycle position remains unchanged; no pending movement is created and `TST2001-010101` remains unoccupied. The SQL query in Section 5 should show no `ContainerMovements` row for `TSTU000002X`.
+6. As a related removal check, try Gate-Out for `TSTU000002X` with `<validOrderId>` and a unique outbound reference. Expected: `422 BR-13`, `detail: "Blocking containers must be relocated before gate-out."` The stay remains active.
+7. Move the blocker `TSTU0000082` first: get its available destination from `GET /api/lifecycle/TSTU0000082/relocation-options` and use a returned `TSTMIX01` option in its direct move request, leaving `TST2001-010101` free. Then `GET /api/retrieval/TSTU000002X/blocking` should return an empty list. Retrying the direct move of `TSTU000002X` to `TST2001-010101` should now return `200 OK` and update its `currentPosition` to `TST2001-010101`.
+
 For relocation, `GET /api/lifecycle/<containerNumber>/relocation-options` returns one available physical destination per eligible block. Candidate selection follows the block placement priorities, preferring lower tiers, then lower rows, then earlier bay pairs; Mixed blocks still apply their broken-cell and unpaired-bay priorities.
+
+### Rehandle Context API
+
+`GET /api/rehandle/context` (or `GET /api/retrieval/context`) supports the 3-step rehandling flow:
+- Query parameters:
+  - `containerNumber` (optional, string): Scope to a specific target container number.
+  - `orderNumber` (optional, string): Scope to a delivery order number.
+  - `deliveryOrderId` (optional, GUID): Scope to a delivery order GUID.
+- Returns `200 OK` with `RehandleContextDto`:
+  - `target`: Target container details (number, size, type, line operator, current position components, grade, condition).
+  - `blockers`: List of blocking containers above the target with their position and size.
+  - `column`: Complete column slots from highest block tier down to Tier 1, each with `tier`, `position`, `isOccupied`, `containerNumber`, `size`, and `status` (`target`, `blocking`, `normal`, `empty`).
+  - `deliveryOrder`: Matched delivery order metadata (order number, line operator, status, items quantity).
+  - `candidates`: List of in-yard candidate containers matching order criteria with their `blockingCount` and `isImmediatelyReady` flag.
+  - `relocationSuggestions`: Carpet-laying relocation options for each blocker.
 
 ## 5. Verify persisted data (SQL Server)
 
@@ -386,7 +578,7 @@ FROM dbo.ContainerMovements AS m
 JOIN dbo.Containers AS c ON c.Id = m.ContainerId
 WHERE c.ContainerNumber IN
     ('TSTU0000014', 'TSTU000002X', 'TSTU0000035', 'TSTU0000040',
-     'TSTU0000056', 'TSTU0000061', 'TSTU0000077');
+     'TSTU0000056', 'TSTU0000061', 'TSTU0000077', 'TSTU0000082');
 
 SELECT c.ContainerNumber, h.BlockCode, h.Bay, h.Row, h.Tier, h.IsVirtual
 FROM dbo.ContainerStayPositionHistory AS h
@@ -394,7 +586,7 @@ JOIN dbo.ContainerStays AS s ON s.Id = h.ContainerStayId
 JOIN dbo.Containers AS c ON c.Id = s.ContainerId
 WHERE c.ContainerNumber IN
     ('TSTU0000014', 'TSTU000002X', 'TSTU0000035', 'TSTU0000040',
-     'TSTU0000056', 'TSTU0000061', 'TSTU0000077')
+     'TSTU0000056', 'TSTU0000061', 'TSTU0000077', 'TSTU0000082')
 ORDER BY c.ContainerNumber, h.Id;
 ```
 
@@ -412,11 +604,11 @@ BEGIN TRANSACTION;
 DECLARE @TestContainers TABLE (ContainerNumber nvarchar(11) PRIMARY KEY);
 INSERT INTO @TestContainers (ContainerNumber) VALUES
     ('TSTU0000014'), ('TSTU000002X'), ('TSTU0000035'), ('TSTU0000040'),
-    ('TSTU0000056'), ('TSTU0000061'), ('TSTU0000077');
+    ('TSTU0000056'), ('TSTU0000061'), ('TSTU0000077'), ('TSTU0000082');
 
 DECLARE @TestBlockCodes TABLE (Code nvarchar(20) PRIMARY KEY);
 INSERT INTO @TestBlockCodes (Code) VALUES
-    ('TSTMIX01'), ('TST2001'), ('TSTVIRT01');
+    ('TSTMIX01'), ('TST2001'), ('TSTSTACK1'), ('TSTVIRT01');
 
 DECLARE @TestOrderNumbers TABLE (OrderNumber nvarchar(50) PRIMARY KEY);
 INSERT INTO @TestOrderNumbers (OrderNumber) VALUES

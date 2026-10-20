@@ -17,6 +17,7 @@ public static class DependencyInjection
         services.AddScoped<ILifecycleService, LifecycleService>();
         services.AddScoped<IRelocationService, RelocationService>();
         services.AddScoped<IDeliveryOrderService, DeliveryOrderService>();
+        services.AddScoped<ILineOperatorService, LineOperatorService>();
         services.AddSingleton<IDateTimeProvider, SystemDateTimeProvider>();
         return services;
     }

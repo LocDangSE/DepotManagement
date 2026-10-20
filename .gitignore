@@ -361,3 +361,31 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# Configuration & Secret keys
+appsettings*.json
+secrets.json
+*.secrets.json
+.env
+.env.*
+*.env
+*.pem
+*.key
+*.p12
+*.pkcs12
+*.cer
+*.crt
+credentials.json
+client_secret*.json
+token.json
+id_rsa*
+id_ed25519*
+
+# Markdown files (ignore all except README)
+*.md
+!README.md
+!README.*.md
+!**/README.md
+!**/README.*.md
+!readme.md
+!**/readme.md

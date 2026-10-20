@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace CleanArchitecture.Web.Controllers;
 
 [ApiController]
-[Authorize(Roles = AccessRoles.Admin)]
+[Authorize(Roles = AccessRoles.Admin + "," + AccessRoles.Operator)]
 [Route("api/audit-logs")]
 public sealed class AuditLogsController(IAuditLogService auditLogs) : ControllerBase
 {

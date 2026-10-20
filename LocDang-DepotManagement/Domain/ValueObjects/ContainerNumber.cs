@@ -20,7 +20,7 @@ public sealed record ContainerNumber
     public bool IsValid => Iso6346Calculator.CalculateCheckDigit(Value[..10]) == CheckDigit;
     public static ContainerNumber Parse(string value)
     {
-        if (!TryParse(value, out var number)) throw new DomainException(ErrorCodes.InvalidContainerNumber, "Container number must be a valid ISO 6346 number.");
+        if (!TryParse(value, out var number)) throw new DomainException(ErrorCodes.InvalidContainerNumber, "Số container phải hợp lệ theo tiêu chuẩn ISO 6346.");
         return number;
     }
     public static bool TryParse(string? value, out ContainerNumber number)

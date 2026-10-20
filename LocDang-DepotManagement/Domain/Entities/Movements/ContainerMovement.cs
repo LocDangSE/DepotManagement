@@ -33,7 +33,7 @@ public sealed class ContainerMovement
 
     public static ContainerMovement Create(Guid containerId, YardPosition sourcePosition, YardPosition targetPosition, DateTimeOffset createdAt)
     {
-        if (containerId == Guid.Empty) throw new DomainException(ErrorCodes.InvalidValue, "Container is required.");
+        if (containerId == Guid.Empty) throw new DomainException(ErrorCodes.InvalidValue, "Thiếu thông tin container.");
         ArgumentNullException.ThrowIfNull(sourcePosition);
         ArgumentNullException.ThrowIfNull(targetPosition);
         return new ContainerMovement(Guid.NewGuid(), containerId, MovementStatus.Pending, sourcePosition, targetPosition, createdAt);
@@ -42,7 +42,7 @@ public sealed class ContainerMovement
     public void Complete(DateTimeOffset completedAt)
     {
         if (Status != MovementStatus.Pending)
-            throw new DomainException(ErrorCodes.BusinessRule13, "Movement cannot be completed.");
+            throw new DomainException(ErrorCodes.BusinessRule13, "Không thể hoàn tất việc di chuyển.");
 
         Status = MovementStatus.Completed;
         CompletedAt = completedAt;
@@ -51,7 +51,7 @@ public sealed class ContainerMovement
     public void Cancel()
     {
         if (Status != MovementStatus.Pending)
-            throw new DomainException(ErrorCodes.BusinessRule13, "Movement cannot be cancelled.");
+            throw new DomainException(ErrorCodes.BusinessRule13, "Không thể hủy việc di chuyển.");
 
         Status = MovementStatus.Cancelled;
     }

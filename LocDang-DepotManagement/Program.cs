@@ -27,8 +27,15 @@ namespace LocDang_DepotManagement
 
             app.UseExceptionHandler();
             app.UseStatusCodePages();
-            app.UseHttpsRedirection();
+
+            app.UseRouting();
             app.UseCors("AngularDev");
+
+            if (!app.Environment.IsDevelopment())
+            {
+                app.UseHttpsRedirection();
+            }
+
             app.UseAuthentication();
             app.UseAuthorization();
 

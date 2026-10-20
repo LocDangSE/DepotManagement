@@ -70,4 +70,30 @@ public sealed class BlockRepository(AppDbContext db)
                 s.Position.Row == row && s.Position.Tier == tier)
             .OrderBy(s => s.Position.Bay).ToListAsync(ct);
     }
+
+    public async Task<IReadOnlyList<Block>> SearchBlocksAsync(
+        string? type, string? search, CancellationToken ct = default)
+    {
+        var query = Db.Blocks.AsNoTracking().Include(block => block.Slots).AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(type))
+        {
+            if (string.Equals(type, "Virtual", StringComparison.OrdinalIgnoreCase))
+            {
+                query = query.Where(b => b.IsVirtual);
+            }
+            else if (Enum.TryParse<BlockType>(type, true, out var blockType))
+            {
+                query = query.Where(b => b.Type == blockType && !b.IsVirtual);
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            query = query.Where(b => b.Code.Contains(term));
+        }
+
+        return await query.OrderBy(b => b.Code).ToListAsync(ct);
+    }
 }

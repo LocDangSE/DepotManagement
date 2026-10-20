@@ -37,20 +37,20 @@ public sealed class LifecycleService(
     public async Task<LifecycleSummaryDto> GateInAsync(GateInRequest request, string? ipAddress, CancellationToken ct = default)
     {
         var initialContainer = await containers.FindByNumberAsync(request.ContainerNumber, ct)
-            ?? throw new DomainException(ErrorCodes.InvalidValue, "Container not found.");
+            ?? throw new DomainException(ErrorCodes.InvalidValue, "Không tìm thấy container.");
 
         if (initialContainer.OpenStay is not null && initialContainer.OpenStay.Status != StayStatus.Released)
-            throw new DomainException(ErrorCodes.BusinessRule12, "Container already has an open stay.");
+            throw new DomainException(ErrorCodes.BusinessRule12, "Container đã có một lượt lưu bãi (Stay) đang hoạt động.");
 
         var suppliedCoordinates = new[] { request.Bay, request.Row, request.Tier }.Count(value => value.HasValue);
         if (suppliedCoordinates is not 0 and not 3)
-            throw new DomainException(ErrorCodes.InvalidValue, "Bay, row, and tier must be supplied together.");
+            throw new DomainException(ErrorCodes.InvalidValue, "Bay, row và tier phải được cung cấp đồng thời.");
         if (suppliedCoordinates == 3 && request.BlockId is null)
-            throw new DomainException(ErrorCodes.InvalidValue, "BlockId is required when an explicit yard position is supplied.");
+            throw new DomainException(ErrorCodes.InvalidValue, "BlockId là bắt buộc khi chỉ định vị trí bãi cụ thể.");
 
         var candidates = request.BlockId is null
             ? await blocks.ListAsync(ct)
-            : [await blocks.GetByIdAsync(request.BlockId.Value, ct) ?? throw new DomainException(ErrorCodes.InvalidValue, "Placement block not found.")];
+            : [await blocks.GetByIdAsync(request.BlockId.Value, ct) ?? throw new DomainException(ErrorCodes.InvalidValue, "Không tìm thấy block xếp dỡ.")];
         var eligibleBlocks = candidates
             .Where(block => !block.IsVirtual && block.CanAccept(initialContainer.Size))
             .OrderBy(block => block.Type == BlockType.Mixed)
@@ -69,9 +69,9 @@ public sealed class LifecycleService(
                     await unitOfWork.ExecuteInTransactionAsync(async token =>
                     {
                         var container = await containers.GetForUpdateByNumberAsync(request.ContainerNumber, token)
-                            ?? throw new DomainException(ErrorCodes.InvalidValue, "Container not found.");
+                            ?? throw new DomainException(ErrorCodes.InvalidValue, "Không tìm thấy container.");
                         if (container.OpenStay is { Status: not StayStatus.Released })
-                            throw new DomainException(ErrorCodes.BusinessRule12, "Container already has an open stay.");
+                            throw new DomainException(ErrorCodes.BusinessRule12, "Container đã có một lượt lưu bãi (Stay) đang hoạt động.");
 
                         var block = await blocks.GetForUpdateAsync(candidate.Id, token);
                         if (block is null || block.IsVirtual || !block.CanAccept(container.Size))
@@ -132,7 +132,7 @@ public sealed class LifecycleService(
                 {
                     var result = await containers.FindByNumberAsync(request.ContainerNumber, ct);
                     return ToSummary(result
-                        ?? throw new DomainException(ErrorCodes.InvalidValue, "Container not found after Gate-In."));
+                        ?? throw new DomainException(ErrorCodes.InvalidValue, "Không tìm thấy container sau khi Gate-In."));
                 }
             }
 
@@ -141,50 +141,50 @@ public sealed class LifecycleService(
 
         throw new DomainException(
             ErrorCodes.BusinessRule10,
-            "No valid placement slot is available after rechecking the block. Choose another block or try again.");
+            "Không tìm thấy slot xếp dỡ hợp lệ sau khi kiểm tra lại block. Vui lòng chọn block khác hoặc thử lại.");
     }
 
     public async Task<LifecycleSummaryDto> GateOutAsync(GateOutRequest request, string? ipAddress, CancellationToken ct = default)
     {
         var initialContainer = await containers.FindByNumberAsync(request.ContainerNumber, ct)
-            ?? throw new DomainException(ErrorCodes.InvalidValue, "Container not found.");
-        var initialStay = initialContainer.OpenStay ?? throw new DomainException(ErrorCodes.BusinessRule12, "Container has no active stay.");
+            ?? throw new DomainException(ErrorCodes.InvalidValue, "Không tìm thấy container.");
+        var initialStay = initialContainer.OpenStay ?? throw new DomainException(ErrorCodes.BusinessRule12, "Container không có lượt lưu bãi (Stay) đang hoạt động.");
         var initialOrder = await orders.GetByIdAsync(request.DeliveryOrderId, ct)
-            ?? throw new DomainException(ErrorCodes.BusinessRule07, "Delivery order not found.");
+            ?? throw new DomainException(ErrorCodes.BusinessRule07, "Không tìm thấy lệnh giao hàng.");
         var today = DateOnly.FromDateTime(clock.UtcNow.UtcDateTime);
         if (!initialOrder.CanRelease(initialContainer, today))
-            throw new DomainException(ErrorCodes.BusinessRule07, "Delivery order cannot release this container.");
+            throw new DomainException(ErrorCodes.BusinessRule07, "Lệnh giao hàng không thể Release container này.");
 
         var outbound = TransportInfo.Create(request.Outbound.Kind, request.Outbound.Reference, request.Outbound.OccurredOn);
         LifecycleSummaryDto? result = null;
         await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             var container = await containers.GetForUpdateByNumberAsync(request.ContainerNumber, token)
-                ?? throw new DomainException(ErrorCodes.InvalidValue, "Container not found.");
+                ?? throw new DomainException(ErrorCodes.InvalidValue, "Không tìm thấy container.");
             var stay = container.OpenStay;
             if (stay is null || stay.Status == StayStatus.Released)
-                throw new DomainException(ErrorCodes.BusinessRule12, "Container has no active stay.");
+                throw new DomainException(ErrorCodes.BusinessRule12, "Container không có lượt lưu bãi (Stay) đang hoạt động.");
             var order = await orders.GetByIdAsync(request.DeliveryOrderId, token)
-                ?? throw new DomainException(ErrorCodes.BusinessRule07, "Delivery order not found.");
+                ?? throw new DomainException(ErrorCodes.BusinessRule07, "Không tìm thấy lệnh giao hàng.");
             if (!order.CanRelease(container, today))
-                throw new DomainException(ErrorCodes.BusinessRule07, "Delivery order cannot release this container.");
+                throw new DomainException(ErrorCodes.BusinessRule07, "Lệnh giao hàng không thể Release container này.");
 
             if (stay.CurrentPosition is { } currentPosition)
             {
                 var blockSnapshot = await blocks.FindByCodeAsync(currentPosition.BlockCode, token)
-                    ?? throw new DomainException(ErrorCodes.BusinessRule12, "Container's current block was not found.");
+                    ?? throw new DomainException(ErrorCodes.BusinessRule12, "Không tìm thấy block hiện tại của container.");
                 var block = await blocks.GetForUpdateAsync(blockSnapshot.Id, token)
-                    ?? throw new DomainException(ErrorCodes.BusinessRule12, "Container's current block was not found.");
+                    ?? throw new DomainException(ErrorCodes.BusinessRule12, "Không tìm thấy block hiện tại của container.");
                 if (!currentPosition.IsVirtual &&
-                    IsBlockedByHigherContainer(block, currentPosition, container.Size, container.Id))
-                    throw new DomainException(ErrorCodes.BusinessRule13, "Blocking containers must be relocated before gate-out.");
+                    block.GetBlockingSlots(currentPosition, container.Size, container.Id).Count > 0)
+                    throw new DomainException(ErrorCodes.BusinessRule13, "Các container đang chồng phía trên phải được đảo chuyển trước khi Gate-Out.");
 
                 block.Vacate(container.Id);
                 blocks.Update(block);
             }
 
             if (!await orders.RegisterReleaseAtomicallyAsync(order.Id, container.Type, container.Size, today, token))
-                throw new DomainException(ErrorCodes.BusinessRule07, "Delivery order quantity is exhausted or no longer releasable.");
+                throw new DomainException(ErrorCodes.BusinessRule07, "Số lượng trong lệnh giao hàng đã hết hoặc không thể Release thêm.");
 
             container.Release(request.DeliveryOrderId, outbound);
             containers.Update(container);
@@ -232,25 +232,28 @@ public sealed class LifecycleService(
     {
         if (await containers.FindByNumberAsync(containerNo, ct) is null) return null;
         var targetSnapshot = await blocks.FindByCodeAsync(request.BlockCode, ct)
-            ?? throw new DomainException(ErrorCodes.InvalidValue, "Target block not found.");
+            ?? throw new DomainException(ErrorCodes.InvalidValue, "Không tìm thấy block đích.");
         LifecycleSummaryDto? result = null;
         await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             var container = await containers.GetForUpdateByNumberAsync(containerNo, token)
-                ?? throw new DomainException(ErrorCodes.InvalidValue, "Container not found.");
-            var stay = container.OpenStay ?? throw new DomainException(ErrorCodes.BusinessRule12, "Container has no active stay.");
+                ?? throw new DomainException(ErrorCodes.InvalidValue, "Không tìm thấy container.");
+            var stay = container.OpenStay ?? throw new DomainException(ErrorCodes.BusinessRule12, "Container không có lượt lưu bãi (Stay) đang hoạt động.");
             var sourcePosition = stay.CurrentPosition
-                ?? throw new DomainException(ErrorCodes.BusinessRule12, "Container has no current position.");
+                ?? throw new DomainException(ErrorCodes.BusinessRule12, "Container chưa có vị trí hiện tại trong bãi.");
             var sourceSnapshot = await blocks.FindByCodeAsync(sourcePosition.BlockCode, token)
-                ?? throw new DomainException(ErrorCodes.BusinessRule12, "Container's current block was not found.");
+                ?? throw new DomainException(ErrorCodes.BusinessRule12, "Không tìm thấy block hiện tại của container.");
 
             var lockedBlocks = new Dictionary<Guid, Block>();
             foreach (var blockId in new[] { sourceSnapshot.Id, targetSnapshot.Id }.Distinct().Order())
                 lockedBlocks.Add(blockId, await blocks.GetForUpdateAsync(blockId, token)
-                    ?? throw new DomainException(ErrorCodes.BusinessRule12, "A placement block was not found."));
+                    ?? throw new DomainException(ErrorCodes.BusinessRule12, "Không tìm thấy block xếp dỡ phù hợp."));
 
             var sourceBlock = lockedBlocks[sourceSnapshot.Id];
             var targetBlock = lockedBlocks[targetSnapshot.Id];
+            if (sourceBlock.GetBlockingSlots(sourcePosition, container.Size, container.Id).Count > 0)
+                throw new DomainException(ErrorCodes.BusinessRule13, "Các container đang chồng phía trên phải được đảo chuyển trước khi di chuyển.");
+
             var targetPosition = YardPosition.Create(targetBlock.Code, request.Bay, request.Row, request.Tier);
             blocks.Update(sourceBlock);
             sourceBlock.Vacate(container.Id);
@@ -291,7 +294,7 @@ public sealed class LifecycleService(
             .Select(slot => slot.Id)
             .ToList();
         if (ids.Count != bays.Length)
-            throw new DomainException(ErrorCodes.BusinessRule04, "One or more physical slots are missing from the block.");
+            throw new DomainException(ErrorCodes.BusinessRule04, "Một hoặc nhiều slot vật lý bị thiếu trong block.");
         return ids;
     }
 
@@ -301,23 +304,4 @@ public sealed class LifecycleService(
     private static AuditLogDto ToAuditDto(AuditLog item) =>
         new(item.Id, item.UserId, item.Username, item.Action, item.EntityName, item.EntityId, item.Description, item.OldValues, item.NewValues, item.IpAddress, item.OccurredAt);
 
-    private static bool IsBlockedByHigherContainer(Block block, YardPosition position, ContainerSize size, Guid containerId)
-    {
-        int[] bays;
-        if (size == ContainerSize.Feet20)
-        {
-            bays = [position.Bay];
-        }
-        else
-        {
-            var pair = BayPair.FromEvenBay(position.Bay);
-            bays = [pair.FirstOddBay, pair.SecondOddBay];
-        }
-        return block.Slots.Any(slot =>
-            slot.IsOccupied &&
-            slot.ContainerId != containerId &&
-            slot.Position.Row == position.Row &&
-            slot.Position.Tier > position.Tier &&
-            bays.Contains(slot.Position.Bay));
-    }
 }

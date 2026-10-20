@@ -30,9 +30,9 @@ public sealed class Container
         ArgumentNullException.ThrowIfNull(isoCode);
         ArgumentNullException.ThrowIfNull(maxWeight);
         ArgumentNullException.ThrowIfNull(tareWeight);
-        if (ownerId == Guid.Empty) throw new DomainException(ErrorCodes.InvalidValue, "Container owner is required.");
-        if (manufactureDate > DateOnly.FromDateTime(DateTime.UtcNow)) throw new DomainException(ErrorCodes.InvalidValue, "Manufacture date cannot be in the future.");
-        if (tareWeight.Kilograms >= maxWeight.Kilograms) throw new DomainException(ErrorCodes.InvalidValue, "Tare weight must be less than maximum weight.");
+        if (ownerId == Guid.Empty) throw new DomainException(ErrorCodes.InvalidValue, "Chủ sở hữu container là bắt buộc.");
+        if (manufactureDate > DateOnly.FromDateTime(DateTime.UtcNow)) throw new DomainException(ErrorCodes.InvalidValue, "Ngày sản xuất không thể ở tương lai.");
+        if (tareWeight.Kilograms >= maxWeight.Kilograms) throw new DomainException(ErrorCodes.InvalidValue, "Trọng lượng tịnh phải nhỏ hơn trọng lượng tối đa.");
         return new Container(Guid.NewGuid(), number, type, isoCode, size, maxWeight, tareWeight, manufactureDate, ownerId, condition);
     }
     public void UpdateDetails(ContainerType type, IsoCode isoCode, ContainerSize size, Weight maxWeight, Weight tareWeight, DateOnly manufactureDate, Guid ownerId)
@@ -40,11 +40,11 @@ public sealed class Container
         ArgumentNullException.ThrowIfNull(isoCode);
         ArgumentNullException.ThrowIfNull(maxWeight);
         ArgumentNullException.ThrowIfNull(tareWeight);
-        if (ownerId == Guid.Empty) throw new DomainException(ErrorCodes.InvalidValue, "Container owner is required.");
-        if (manufactureDate > DateOnly.FromDateTime(DateTime.UtcNow)) throw new DomainException(ErrorCodes.InvalidValue, "Manufacture date cannot be in the future.");
-        if (tareWeight.Kilograms >= maxWeight.Kilograms) throw new DomainException(ErrorCodes.InvalidValue, "Tare weight must be less than maximum weight.");
+        if (ownerId == Guid.Empty) throw new DomainException(ErrorCodes.InvalidValue, "Chủ sở hữu container là bắt buộc.");
+        if (manufactureDate > DateOnly.FromDateTime(DateTime.UtcNow)) throw new DomainException(ErrorCodes.InvalidValue, "Ngày sản xuất không thể ở tương lai.");
+        if (tareWeight.Kilograms >= maxWeight.Kilograms) throw new DomainException(ErrorCodes.InvalidValue, "Trọng lượng vỏ phải nhỏ hơn trọng lượng tối đa.");
         if (OpenStay is { Status: not StayStatus.Released })
-            throw new DomainException(ErrorCodes.BusinessRule12, "Container details cannot change during an active stay.");
+            throw new DomainException(ErrorCodes.BusinessRule12, "Không thể thay đổi thông tin chi tiết container khi đang lưu bãi.");
         Type = type;
         IsoCode = isoCode;
         Size = size;
@@ -56,9 +56,9 @@ public sealed class Container
     public void GateIn(Guid lineOperatorId, ContainerGrade grade, ContainerCondition condition, TransportInfo inbound)
     {
         ArgumentNullException.ThrowIfNull(inbound);
-        if (lineOperatorId == Guid.Empty) throw new DomainException(ErrorCodes.InvalidValue, "Line operator is required.");
+        if (lineOperatorId == Guid.Empty) throw new DomainException(ErrorCodes.InvalidValue, "Hãng khai thác (Line Operator) là bắt buộc.");
         // BR-12: one container cannot have two open stays.
-        if (stays.Any(stay => stay.Status != StayStatus.Released)) throw new DomainException(ErrorCodes.BusinessRule12, "Container already has an open stay.");
+        if (stays.Any(stay => stay.Status != StayStatus.Released)) throw new DomainException(ErrorCodes.BusinessRule12, "Container đã có một lượt lưu bãi (Stay) đang hoạt động.");
         stays.Add(ContainerStay.GateIn(lineOperatorId, grade, condition, inbound));
         Condition = condition;
     }
@@ -67,5 +67,5 @@ public sealed class Container
     public void Reclassify(ContainerGrade grade) => RequireStay().Reclassify(grade);
     public void ReportDamage(ContainerCondition condition) { RequireStay().ReportDamage(condition); Condition = condition; }
     public void Release(Guid deliveryOrderId, TransportInfo outbound) { ArgumentNullException.ThrowIfNull(outbound); RequireStay().Release(deliveryOrderId, outbound); }
-    private ContainerStay RequireStay() => OpenStay ?? throw new DomainException(ErrorCodes.BusinessRule07, "Container has no open stay.");
+    private ContainerStay RequireStay() => OpenStay ?? throw new DomainException(ErrorCodes.BusinessRule07, "Container chưa có lượt lưu bãi (Stay).");
 }

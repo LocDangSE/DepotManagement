@@ -22,12 +22,12 @@ public sealed class ContainerStay
     public StayStatus Status { get; private set; }
     public IReadOnlyCollection<YardPosition> PositionHistory => readOnlyPositionHistory;
     public static ContainerStay GateIn(Guid lineOperatorId, ContainerGrade grade, ContainerCondition condition, TransportInfo inbound) => new(Guid.NewGuid(), lineOperatorId, grade, condition, inbound);
-    public void PlaceAt(YardPosition position) { ArgumentNullException.ThrowIfNull(position); EnsureNotReleased(); if (CurrentPosition is not null) throw new DomainException(ErrorCodes.BusinessRule04, "Container is already placed."); CurrentPosition = position; positionHistory.Add(CopyPosition(position)); Status = StayStatus.InYard; }
-    public void Relocate(YardPosition position) { ArgumentNullException.ThrowIfNull(position); EnsureNotReleased(); if (CurrentPosition is null) throw new DomainException(ErrorCodes.BusinessRule04, "Container has no current position."); CurrentPosition = position; positionHistory.Add(CopyPosition(position)); }
+    public void PlaceAt(YardPosition position) { ArgumentNullException.ThrowIfNull(position); EnsureNotReleased(); if (CurrentPosition is not null) throw new DomainException(ErrorCodes.BusinessRule04, "Container đã được đặt vị trí."); CurrentPosition = position; positionHistory.Add(CopyPosition(position)); Status = StayStatus.InYard; }
+    public void Relocate(YardPosition position) { ArgumentNullException.ThrowIfNull(position); EnsureNotReleased(); if (CurrentPosition is null) throw new DomainException(ErrorCodes.BusinessRule04, "Container chưa có vị trí hiện tại trong bãi."); CurrentPosition = position; positionHistory.Add(CopyPosition(position)); }
     public void Reclassify(ContainerGrade grade) { EnsureNotReleased(); Grade = grade; }
     public void ReportDamage(ContainerCondition condition) { EnsureNotReleased(); Condition = condition; }
-    public void Release(Guid deliveryOrderId, TransportInfo outbound) { ArgumentNullException.ThrowIfNull(outbound); EnsureNotReleased(); if (CurrentPosition is null) throw new DomainException(ErrorCodes.BusinessRule04, "Container must be placed before release."); if (deliveryOrderId == Guid.Empty) throw new DomainException(ErrorCodes.BusinessRule07, "A delivery order is required."); Outbound = outbound; Status = StayStatus.Released; }
-    private void EnsureNotReleased() { if (Status == StayStatus.Released) throw new DomainException(ErrorCodes.BusinessRule07, "Released container stay cannot be changed."); }
+    public void Release(Guid deliveryOrderId, TransportInfo outbound) { ArgumentNullException.ThrowIfNull(outbound); EnsureNotReleased(); if (CurrentPosition is null) throw new DomainException(ErrorCodes.BusinessRule04, "Container phải được xếp vị trí trước khi rời bãi."); if (deliveryOrderId == Guid.Empty) throw new DomainException(ErrorCodes.BusinessRule07, "Lệnh giao hàng (Delivery Order) là bắt buộc."); Outbound = outbound; Status = StayStatus.Released; }
+    private void EnsureNotReleased() { if (Status == StayStatus.Released) throw new DomainException(ErrorCodes.BusinessRule07, "Không thể thay đổi thông tin container đã rời bãi."); }
     private static YardPosition CopyPosition(YardPosition position) =>
         position.IsVirtual
             ? YardPosition.Virtual(position.BlockCode)

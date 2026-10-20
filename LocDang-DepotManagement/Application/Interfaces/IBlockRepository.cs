@@ -19,4 +19,8 @@ public interface IBlockRepository : IRepository<Block>
         int row,
         int tier,
         CancellationToken ct = default);
+    Task<IReadOnlyList<Block>> SearchBlocksAsync(
+        string? type,
+        string? search,
+        CancellationToken ct = default);
 }

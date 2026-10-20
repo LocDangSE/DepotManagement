@@ -6,5 +6,5 @@ namespace LocDang_DepotManagement.Application.Interfaces;
 
 public interface IPlacementService
 {
-    Task<YardSlotDto?> GetCandidateAsync(ContainerSize size, string? blockCode, CancellationToken ct = default);
+    Task<LocationCandidateDto?> GetCandidateAsync(ContainerSize size, string? blockCode, CancellationToken ct = default);
 }

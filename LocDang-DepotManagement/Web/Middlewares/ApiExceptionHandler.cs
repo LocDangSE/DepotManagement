@@ -17,11 +17,11 @@ public sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger) : I
             DomainException domainException =>
                 ((int)MapStatusCode(domainException.ErrorCode), domainException.ErrorCode, domainException.Message),
             KeyNotFoundException =>
-                (StatusCodes.Status404NotFound, "NOT_FOUND", "The requested resource was not found."),
+                (StatusCodes.Status404NotFound, "NOT_FOUND", "Không tìm thấy tài nguyên yêu cầu."),
             UnauthorizedAccessException =>
-                (StatusCodes.Status401Unauthorized, "UNAUTHORIZED", "Authentication is required."),
+                (StatusCodes.Status401Unauthorized, "UNAUTHORIZED", "Yêu cầu xác thực tài khoản."),
             _ =>
-                (StatusCodes.Status500InternalServerError, "SERVER_ERROR", "An unexpected error occurred.")
+                (StatusCodes.Status500InternalServerError, "SERVER_ERROR", "Đã xảy ra lỗi máy chủ không mong muốn.")
         };
 
         if (status >= StatusCodes.Status500InternalServerError)

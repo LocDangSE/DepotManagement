@@ -16,17 +16,17 @@ public sealed class UnitOfWork(AppDbContext db) : IUnitOfWork
         catch (DbUpdateConcurrencyException ex)
         {
             throw new DomainException(ErrorCodes.InvalidValue,
-                "Dữ liệu đã thay đổi, hãy tải lại.", ex);
+                "Dữ liệu đã thay đổi đồng thời bởi tác vụ khác, vui lòng tải lại.", ex);
         }
         catch (DbUpdateException ex) when (IsUniqueIndexViolation(ex, "UX_ContainerStays_OneOpenStay"))
         {
             throw new DomainException(ErrorCodes.BusinessRule12,
-                "Container already has an active stay.", ex);
+                "Container đã có một lượt lưu bãi (Stay) đang hoạt động.", ex);
         }
         catch (DbUpdateException ex) when (IsUniqueIndexViolation(ex, "UX_YardSlots_BlockPosition"))
         {
             throw new DomainException(ErrorCodes.BusinessRule10,
-                "A slot coordinate was claimed concurrently; placement must be recalculated.", ex);
+                "Tọa độ vị trí slot đã bị chiếm đồng thời; cần tính toán lại vị trí xếp dỡ.", ex);
         }
         catch (DbUpdateException ex)
         {

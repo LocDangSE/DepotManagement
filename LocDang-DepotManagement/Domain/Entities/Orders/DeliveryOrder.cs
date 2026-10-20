@@ -13,9 +13,9 @@ public sealed class DeliveryOrderItem
     public ContainerSize ContainerSize { get; private set; }
     public int Quantity { get; private set; }
     public int ReleasedQuantity { get; private set; }
-    internal static DeliveryOrderItem Create(ContainerType type, ContainerSize size, int quantity) => quantity > 0 ? new(Guid.NewGuid(), type, size, quantity) : throw new DomainException(ErrorCodes.InvalidValue, "Quantity must be greater than zero.");
-    internal void Increase(int quantity) { if (quantity <= 0) throw new DomainException(ErrorCodes.InvalidValue, "Quantity must be greater than zero."); Quantity += quantity; }
-    internal void RegisterRelease() { if (ReleasedQuantity >= Quantity) throw new DomainException(ErrorCodes.BusinessRule07, "Delivery order quantity is exhausted."); ReleasedQuantity++; }
+    internal static DeliveryOrderItem Create(ContainerType type, ContainerSize size, int quantity) => quantity > 0 ? new(Guid.NewGuid(), type, size, quantity) : throw new DomainException(ErrorCodes.InvalidValue, "Số lượng phải lớn hơn 0.");
+    internal void Increase(int quantity) { if (quantity <= 0) throw new DomainException(ErrorCodes.InvalidValue, "Số lượng phải lớn hơn 0."); Quantity += quantity; }
+    internal void RegisterRelease() { if (ReleasedQuantity >= Quantity) throw new DomainException(ErrorCodes.BusinessRule07, "Số lượng container giao không hợp lệ."); ReleasedQuantity++; }
 }
 
 public sealed class DeliveryOrder
@@ -38,7 +38,7 @@ public sealed class DeliveryOrder
     {
         ArgumentNullException.ThrowIfNull(customer);
         ArgumentNullException.ThrowIfNull(voyage);
-        if (string.IsNullOrWhiteSpace(orderNumber) || lineOperatorId == Guid.Empty) throw new DomainException(ErrorCodes.InvalidValue, "Order number and line operator are required.");
+        if (string.IsNullOrWhiteSpace(orderNumber) || lineOperatorId == Guid.Empty) throw new DomainException(ErrorCodes.InvalidValue, "Số đơn hàng và hãng khai thác là bắt buộc.");
         return new DeliveryOrder(Guid.NewGuid(), customer, orderNumber.Trim(), lineOperatorId, expiryDate, voyage);
     }
     public void AddItem(ContainerType type, ContainerSize size, int quantity)
@@ -54,10 +54,10 @@ public sealed class DeliveryOrder
         ArgumentNullException.ThrowIfNull(updatedItems);
         EnsureEditable();
         if (items.Any(item => item.ReleasedQuantity > 0))
-            throw new DomainException(ErrorCodes.BusinessRule12, "An order with released containers cannot be edited.");
+            throw new DomainException(ErrorCodes.BusinessRule12, "Không thể chỉnh sửa đơn hàng đã có container được xuất bãi.");
         var replacements = updatedItems.Select(item => DeliveryOrderItem.Create(item.Type, item.Size, item.Quantity)).ToList();
         if (replacements.Count == 0)
-            throw new DomainException(ErrorCodes.InvalidValue, "A delivery order must contain at least one item.");
+            throw new DomainException(ErrorCodes.InvalidValue, "Lệnh giao hàng phải chứa ít nhất một mục.");
         Customer = customer;
         ExpiryDate = expiryDate;
         ExportVesselVoyage = voyage;
@@ -79,8 +79,8 @@ public sealed class DeliveryOrder
         ArgumentNullException.ThrowIfNull(container);
         EnsureReleasable(today);
         if (LineOperatorId != container.OwnerId || container.OpenStay is not { Status: not StayStatus.Released })
-            throw new DomainException(ErrorCodes.BusinessRule07, "Delivery order does not match the container owner or active stay.");
-        var item = items.SingleOrDefault(candidate => candidate.ContainerType == container.Type && candidate.ContainerSize == container.Size && candidate.ReleasedQuantity < candidate.Quantity) ?? throw new DomainException(ErrorCodes.BusinessRule07, "No matching quantity remains on delivery order.");
+            throw new DomainException(ErrorCodes.BusinessRule07, "Lệnh giao hàng không khớp với hãng tàu hoặc lượt lưu bãi (Stay) đang hoạt động.");
+        var item = items.SingleOrDefault(candidate => candidate.ContainerType == container.Type && candidate.ContainerSize == container.Size && candidate.ReleasedQuantity < candidate.Quantity) ?? throw new DomainException(ErrorCodes.BusinessRule07, "Không còn số lượng khớp trên lệnh giao hàng.");
         item.RegisterRelease();
         if (items.All(candidate => candidate.ReleasedQuantity >= candidate.Quantity)) Status = DeliveryOrderStatus.Closed;
     }
@@ -88,7 +88,7 @@ public sealed class DeliveryOrder
     public void Cancel()
     {
         if (Status is DeliveryOrderStatus.Closed)
-            throw new DomainException(ErrorCodes.BusinessRule12, "Closed delivery order cannot be cancelled.");
+            throw new DomainException(ErrorCodes.BusinessRule12, "Lệnh giao hàng đã đóng không thể hủy.");
 
         Status = DeliveryOrderStatus.Cancelled;
     }
@@ -96,7 +96,7 @@ public sealed class DeliveryOrder
     public void Reopen()
     {
         if (Status != DeliveryOrderStatus.Cancelled)
-            throw new DomainException(ErrorCodes.BusinessRule12, "Only cancelled delivery orders can be reopened.");
+            throw new DomainException(ErrorCodes.BusinessRule12, "Chỉ lệnh giao hàng đã hủy mới có thể mở lại.");
 
         Status = DeliveryOrderStatus.Active;
     }
@@ -104,14 +104,14 @@ public sealed class DeliveryOrder
     private void EnsureEditable()
     {
         if (Status != DeliveryOrderStatus.Active)
-            throw new DomainException(ErrorCodes.BusinessRule12, "Delivery order cannot be edited.");
+            throw new DomainException(ErrorCodes.BusinessRule12, "Không thể chỉnh sửa lệnh giao hàng.");
     }
 
     private void EnsureReleasable(DateOnly today)
     {
         if (Status != DeliveryOrderStatus.Active)
-            throw new DomainException(ErrorCodes.BusinessRule12, "Delivery order is not active.");
+            throw new DomainException(ErrorCodes.BusinessRule12, "Lệnh giao hàng không còn hoạt động.");
         if (IsExpired(today))
-            throw new DomainException(ErrorCodes.BusinessRule07, "Delivery order has expired.");
+            throw new DomainException(ErrorCodes.BusinessRule07, "Lệnh giao hàng đã hết hạn.");
     }
 }

@@ -5,7 +5,7 @@ public static class Iso6346Calculator
     public static char CalculateCheckDigit(string ownerAndSerial)
     {
         if (ownerAndSerial is null || ownerAndSerial.Length != 10 || ownerAndSerial.Any(char.IsLower))
-            throw new ArgumentException("ISO 6346 base must contain ten uppercase characters.", nameof(ownerAndSerial));
+            throw new ArgumentException("Chuỗi gốc ISO 6346 phải chứa 10 ký tự viết hoa.", nameof(ownerAndSerial));
 
         int total = 0;
         for (var index = 0; index < ownerAndSerial.Length; index++)
@@ -14,7 +14,7 @@ public static class Iso6346Calculator
             var value = char.IsLetter(character)
                 ? LetterValue(character)
                 : character is >= '0' and <= '9' ? character - '0' : -1;
-            if (value < 0) throw new ArgumentException("ISO 6346 base contains an invalid character.", nameof(ownerAndSerial));
+            if (value < 0) throw new ArgumentException("Chuỗi gốc ISO 6346 chứa ký tự không hợp lệ.", nameof(ownerAndSerial));
             total += value * (1 << index);
         }
 

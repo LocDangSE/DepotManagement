@@ -82,9 +82,59 @@ public sealed class DomainTests
     public void Block_RejectsShrinkThroughOccupiedBay()
     {
         var block = Block.Create("A", BlockType.Mixed, 5, 2, 2);
-        block.Occupy(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create("A", 5, 1, 1));
+        block.Occupy(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create("A", 7, 1, 1));
         var exception = Assert.Throws<DomainException>(() => block.ShrinkBays(3));
         Assert.Equal(ErrorCodes.BusinessRule03, exception.ErrorCode);
+    }
+
+    [Fact]
+    public void Block_FindsA40FootContainerAboveAnOverlapped20FootContainer()
+    {
+        var block = Block.Create("STACK20", BlockType.Mixed, 3, 1, 2);
+        var lowerContainerId = Guid.NewGuid();
+        var blockerId = Guid.NewGuid();
+        block.Occupy(lowerContainerId, ContainerSize.Feet20, YardPosition.Create("STACK20", 3, 1, 1));
+        block.Occupy(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create("STACK20", 1, 1, 1));
+        block.Occupy(blockerId, ContainerSize.Feet40, YardPosition.Create("STACK20", 2, 1, 2));
+
+        var blockingSlot = Assert.Single(block.GetBlockingSlots(
+            YardPosition.Create("STACK20", 3, 1, 1), ContainerSize.Feet20, lowerContainerId));
+
+        Assert.Equal(blockerId, blockingSlot.ContainerId);
+        Assert.Empty(block.GetBlockingSlots(
+            YardPosition.Create("STACK20", 2, 1, 2), ContainerSize.Feet40, blockerId));
+    }
+
+    [Fact]
+    public void Block_FindsA20FootContainerAboveAnOverlapped40FootContainer()
+    {
+        var block = Block.Create("STACK40", BlockType.Mixed, 7, 1, 2);
+        var lowerContainerId = Guid.NewGuid();
+        var blockerId = Guid.NewGuid();
+        block.Occupy(lowerContainerId, ContainerSize.Feet40, YardPosition.Create("STACK40", 4, 1, 1));
+        block.Occupy(blockerId, ContainerSize.Feet20, YardPosition.Create("STACK40", 5, 1, 2));
+
+        var blockingSlot = Assert.Single(block.GetBlockingSlots(
+            YardPosition.Create("STACK40", 4, 1, 1), ContainerSize.Feet40, lowerContainerId));
+
+        Assert.Equal(blockerId, blockingSlot.ContainerId);
+    }
+
+    [Fact]
+    public void Block_GetBlockingSlots_IncludesReservedSlotsAbove()
+    {
+        var block = Block.Create("STACKRES", BlockType.Mixed, 7, 1, 2);
+        var lowerContainerId = Guid.NewGuid();
+        var reservedMovementId = Guid.NewGuid();
+        var incomingContainerId = Guid.NewGuid();
+        block.Occupy(lowerContainerId, ContainerSize.Feet40, YardPosition.Create("STACKRES", 4, 1, 1));
+        block.Reserve(reservedMovementId, ContainerSize.Feet20, YardPosition.Create("STACKRES", 5, 1, 2), incomingContainerId);
+
+        var blockingSlot = Assert.Single(block.GetBlockingSlots(
+            YardPosition.Create("STACKRES", 4, 1, 1), ContainerSize.Feet40, lowerContainerId));
+
+        Assert.Equal(reservedMovementId, blockingSlot.ReservedForMovementId);
+        Assert.Equal(incomingContainerId, blockingSlot.ContainerId);
     }
 
     [Fact]
@@ -134,7 +184,7 @@ public sealed class DomainTests
         [Fact]
         public void MixedBlockUnpairedBayUsesTierBeforeRow()
         {
-            var block = Block.Create("MIX17", BlockType.Mixed, 17, 2, 2);
+            var block = Block.Create("MIX17", BlockType.Mixed, 9, 2, 2);
             FillExcept(block, (17, 2, 1), (17, 1, 2));
 
             Assert.Equal(YardPosition.Create("MIX17", 17, 2, 1), block.FindAvailablePosition(ContainerSize.Feet20));
@@ -143,7 +193,7 @@ public sealed class DomainTests
         [Fact]
         public void MixedBlockBrokenCellUsesRowBeforeBay()
         {
-            var block = Block.Create("MIX09", BlockType.Mixed, 9, 2, 2);
+            var block = Block.Create("MIX09", BlockType.Mixed, 5, 2, 2);
             FillExcept(block, (3, 2, 1), (3, 1, 2), (7, 1, 1), (7, 2, 1));
 
             Assert.Equal(YardPosition.Create("MIX09", 7, 1, 1), block.FindAvailablePosition(ContainerSize.Feet20));
@@ -152,7 +202,7 @@ public sealed class DomainTests
         [Fact]
         public void MixedBlockChoosesSmallerOddBayWithinBrokenCell()
         {
-            var block = Block.Create("MIX05", BlockType.Mixed, 5, 1, 1);
+            var block = Block.Create("MIX05", BlockType.Mixed, 3, 1, 1);
             block.Occupy(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create("MIX05", 3, 1, 1));
 
             Assert.Equal(YardPosition.Create("MIX05", 1, 1, 1), block.FindAvailablePosition(ContainerSize.Feet20));
@@ -161,7 +211,7 @@ public sealed class DomainTests
         [Fact]
         public void MixedBlockBrokenCellUsesSmallestRowWithinThePair()
         {
-            var block = Block.Create("MIX04", BlockType.Mixed, 4, 2, 1);
+            var block = Block.Create("MIX04", BlockType.Mixed, 2, 2, 1);
             block.Occupy(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create("MIX04", 1, 1, 1));
             block.Occupy(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create("MIX04", 1, 2, 1));
 
@@ -171,7 +221,7 @@ public sealed class DomainTests
         [Fact]
         public void MixedBlockPrioritizesRowBeforeBayWithinTier()
         {
-            var block = Block.Create("MIX09", BlockType.Mixed, 9, 2, 1);
+            var block = Block.Create("MIX09", BlockType.Mixed, 5, 2, 1);
             for (var bay = 1; bay <= 9; bay += 2)
                 for (var row = 1; row <= 2; row++)
                     if ((bay, row) is not (1, 2) and not (5, 1))
@@ -183,7 +233,7 @@ public sealed class DomainTests
         [Fact]
         public void MixedBlockPrioritizesTierBeforeRowInUnpairedBay()
         {
-            var block = Block.Create("MIX10", BlockType.Mixed, 10, 2, 2);
+            var block = Block.Create("MIX10", BlockType.Mixed, 5, 2, 2);
             for (var bay = 1; bay <= 9; bay += 2)
                 for (var row = 1; row <= 2; row++)
                     if ((bay, row) is not (9, 1) and not (9, 2))
@@ -196,7 +246,7 @@ public sealed class DomainTests
         [Fact]
         public void MixedBlockCarpetFallbackSelectsSmallerOddBayInAnIntactCell()
         {
-            var block = Block.Create("MIX04", BlockType.Mixed, 4, 2, 2);
+            var block = Block.Create("MIX04", BlockType.Mixed, 2, 2, 2);
             FillExcept(block, (1, 1, 1), (3, 1, 1));
 
             Assert.Equal(YardPosition.Create("MIX04", 1, 1, 1), block.FindAvailablePosition(ContainerSize.Feet20));
@@ -205,11 +255,11 @@ public sealed class DomainTests
         [Fact]
         public void MixedBlockCanSelectBayAddedByExpansionAsNewUnpairedBay()
         {
-            var block = Block.Create("MIX04", BlockType.Mixed, 4, 1, 1);
+            var block = Block.Create("MIX04", BlockType.Mixed, 2, 1, 1);
             FillExcept(block);
             Assert.Null(block.FindAvailablePosition(ContainerSize.Feet20));
 
-            block.ExpandBays(2);
+            block.ExpandBays(1);
 
             Assert.Equal(YardPosition.Create("MIX04", 5, 1, 1), block.FindAvailablePosition(ContainerSize.Feet20));
         }
@@ -217,7 +267,7 @@ public sealed class DomainTests
         [Fact]
         public void MixedBlockDoesNotSelectUpperSlotWithoutSupport()
         {
-            var block = Block.Create("MIX04", BlockType.Mixed, 4, 1, 2);
+            var block = Block.Create("MIX04", BlockType.Mixed, 2, 1, 2);
             block.Reserve(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create("MIX04", 1, 1, 1));
             block.Reserve(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create("MIX04", 3, 1, 1));
 
@@ -227,7 +277,7 @@ public sealed class DomainTests
         [Fact]
         public void MixedBlockSelectsSupportedSlotAtMaxTier()
         {
-            var block = Block.Create("MIX04", BlockType.Mixed, 4, 1, 2);
+            var block = Block.Create("MIX04", BlockType.Mixed, 2, 1, 2);
             block.Occupy(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create("MIX04", 1, 1, 1));
             block.Occupy(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create("MIX04", 3, 1, 1));
             block.Occupy(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create("MIX04", 1, 1, 2));
@@ -238,7 +288,7 @@ public sealed class DomainTests
         [Fact]
         public void MixedBlockRejectsUnsupportedPlacementAboveTierOne()
         {
-            var block = Block.Create("MIX04", BlockType.Mixed, 4, 1, 2);
+            var block = Block.Create("MIX04", BlockType.Mixed, 2, 1, 2);
 
             Assert.Throws<DomainException>(() =>
                 block.Occupy(Guid.NewGuid(), ContainerSize.Feet20, YardPosition.Create("MIX04", 3, 1, 2)));
@@ -247,7 +297,7 @@ public sealed class DomainTests
         [Fact]
         public void FortyFootPlacementRequiresBothLowerSlotsToBeOccupied()
         {
-            var block = Block.Create("ONLY40", BlockType.Only40, 4, 1, 2);
+            var block = Block.Create("ONLY40", BlockType.Only40, 2, 1, 2);
             block.Reserve(Guid.NewGuid(), ContainerSize.Feet40, YardPosition.Create("ONLY40", 2, 1, 1));
 
             Assert.Null(block.FindAvailablePosition(ContainerSize.Feet40));
@@ -256,7 +306,7 @@ public sealed class DomainTests
         [Fact]
         public void FortyFootPlacementCanUseMaxTierWhenBothLowerSlotsAreOccupied()
         {
-            var block = Block.Create("ONLY40", BlockType.Only40, 4, 1, 2);
+            var block = Block.Create("ONLY40", BlockType.Only40, 2, 1, 2);
             block.Occupy(Guid.NewGuid(), ContainerSize.Feet40, YardPosition.Create("ONLY40", 2, 1, 1));
 
             Assert.Equal(YardPosition.Create("ONLY40", 2, 1, 2), block.FindAvailablePosition(ContainerSize.Feet40));
@@ -328,7 +378,7 @@ public sealed class DomainTests
         {
             var freePositions = free.ToHashSet();
             for (var tier = 1; tier <= block.MaxTier; tier++)
-                for (var bay = 1; bay <= block.OddBayCount; bay += 2)
+                for (var bay = 1; bay <= block.MaxOddBay; bay += 2)
                     for (var row = 1; row <= block.RowCount; row++)
                         if (!freePositions.Contains((bay, row, tier)) &&
                             (tier == 1 || block.Slots.Any(slot =>
@@ -365,14 +415,14 @@ public sealed class DomainTests
     {
         var block = Block.Create("A", BlockType.Mixed, 5, 2, 3);
 
-        Assert.Equal(3 * 2 * 3, block.Slots.Count);
+        Assert.Equal(5 * 2 * 3, block.Slots.Count);
         Assert.All(block.Slots, slot =>
         {
             Assert.False(slot.IsOccupied);
             Assert.False(slot.Position.IsVirtual);
             Assert.Equal("A", slot.Position.BlockCode);
             Assert.True(slot.Position.Bay % 2 == 1);
-            Assert.InRange(slot.Position.Bay, 1, 5);
+            Assert.InRange(slot.Position.Bay, 1, 9);
             Assert.InRange(slot.Position.Row, 1, 2);
             Assert.InRange(slot.Position.Tier, 1, 3);
         });

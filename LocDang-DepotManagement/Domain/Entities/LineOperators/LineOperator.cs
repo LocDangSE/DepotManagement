@@ -10,10 +10,10 @@ public sealed class LineOperator
     public bool IsActive { get; private set; }
     public static LineOperator Create(string code, string name)
     {
-        if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(name)) throw new DomainException(ErrorCodes.InvalidValue, "Line operator code and name are required.");
+        if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(name)) throw new DomainException(ErrorCodes.InvalidValue, "Mã và tên hãng khai thác là bắt buộc.");
         return new LineOperator(Guid.NewGuid(), code.Trim().ToUpperInvariant(), name.Trim());
     }
-    public void Rename(string name) { if (string.IsNullOrWhiteSpace(name)) throw new DomainException(ErrorCodes.InvalidValue, "Line operator name is required."); Name = name.Trim(); }
+    public void Rename(string name) { if (string.IsNullOrWhiteSpace(name)) throw new DomainException(ErrorCodes.InvalidValue, "Tên hãng khai thác là bắt buộc."); Name = name.Trim(); }
     public void Deactivate() => IsActive = false;
     public void Activate() => IsActive = true;
 }

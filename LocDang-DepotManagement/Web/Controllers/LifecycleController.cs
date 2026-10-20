@@ -42,6 +42,14 @@ public sealed class LifecycleController(ILifecycleService lifecycle, IRelocation
         => Ok(await relocation.GetOptionsAsync(containerNo, ct));
 
     [Authorize(Roles = AccessRoles.Admin + "," + AccessRoles.Operator)]
+    [HttpGet("{containerNo}/relocation/pending")]
+    public async Task<ActionResult> GetPendingRelocation(string containerNo, CancellationToken ct)
+    {
+        var movement = await relocation.GetPendingAsync(containerNo, ct);
+        return movement is null ? NoContent() : Ok(movement);
+    }
+
+    [Authorize(Roles = AccessRoles.Admin + "," + AccessRoles.Operator)]
     [HttpPost("{containerNo}/relocation")]
     public async Task<ActionResult> CreateRelocation(string containerNo, [FromBody] LocDang_DepotManagement.Application.DTOs.Movements.RelocationRequest request, CancellationToken ct)
         => Ok(await relocation.CreateAsync(containerNo, request, HttpContext.Connection.RemoteIpAddress?.ToString(), ct));

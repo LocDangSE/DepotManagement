@@ -1,6 +1,6 @@
 using System.Text;
-using CleanArchitecture.Infrastructure.Services;
 using CleanArchitecture.Web.Middlewares;
+using CleanArchitecture.Web.Services;
 using LocDang_DepotManagement.Application.Interfaces;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.OpenApi.Models;
@@ -15,6 +15,7 @@ public static class DependencyInjection
     {
         services.AddHttpContextAccessor();
         services.AddScoped<ICurrentUserService, CurrentUserService>();
+        services.AddScoped<IJwtTokenGenerator, JwtTokenGenerator>();
         services.AddOptions<JwtOptions>()
             .Bind(configuration.GetSection(JwtOptions.SectionName))
             .Validate(options => !string.IsNullOrWhiteSpace(options.Issuer), "Jwt:Issuer is required.")
@@ -45,9 +46,27 @@ public static class DependencyInjection
         services.AddProblemDetails();
         services.AddExceptionHandler<ApiExceptionHandler>();
         var origins = configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+        var defaultOrigins = new[] { "http://localhost:4200", "https://localhost:4200", "http://127.0.0.1:4200" };
+        var allowedOrigins = origins.Length > 0 ? origins.Union(defaultOrigins).ToArray() : defaultOrigins;
+
         services.AddCors(options =>
         {
-            options.AddPolicy("AngularDev", policy => policy.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod());
+            options.AddPolicy("AngularDev", policy =>
+            {
+                policy.WithOrigins(allowedOrigins)
+                    .SetIsOriginAllowed(origin =>
+                    {
+                        if (string.IsNullOrEmpty(origin)) return false;
+                        if (Uri.TryCreate(origin, UriKind.Absolute, out var uri))
+                        {
+                            return uri.IsLoopback || allowedOrigins.Contains(origin, StringComparer.OrdinalIgnoreCase);
+                        }
+                        return false;
+                    })
+                    .AllowAnyHeader()
+                    .AllowAnyMethod()
+                    .AllowCredentials();
+            });
         });
         services.AddControllers().AddJsonOptions(options =>
             options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));

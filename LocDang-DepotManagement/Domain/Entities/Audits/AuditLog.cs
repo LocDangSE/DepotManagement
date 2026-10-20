@@ -61,7 +61,7 @@ public sealed class AuditLog
         description = description?.Trim() ?? string.Empty;
 
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(entityName) || string.IsNullOrWhiteSpace(description))
-            throw new DomainException(ErrorCodes.InvalidValue, "Audit log fields are required.");
+            throw new DomainException(ErrorCodes.InvalidValue, "Thiếu thông tin bắt buộc cho audit log.");
 
         return new AuditLog(Guid.NewGuid(), userId, username, action, entityName, entityId?.Trim(), description, oldValues, newValues, ipAddress?.Trim(), occurredAt);
     }

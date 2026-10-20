@@ -38,7 +38,7 @@ public sealed class User
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(passwordHash) ||
             string.IsNullOrWhiteSpace(fullName) || string.IsNullOrWhiteSpace(email))
         {
-            throw new DomainException(ErrorCodes.InvalidValue, "User profile fields are required.");
+            throw new DomainException(ErrorCodes.InvalidValue, "Các trường hồ sơ người dùng là bắt buộc.");
         }
 
         return new User(Guid.NewGuid(), username, passwordHash, fullName, email, true, role, null);
@@ -48,7 +48,7 @@ public sealed class User
     {
         passwordHash = Normalize(passwordHash);
         if (string.IsNullOrWhiteSpace(passwordHash))
-            throw new DomainException(ErrorCodes.InvalidValue, "Password hash is required.");
+            throw new DomainException(ErrorCodes.InvalidValue, "Chuỗi băm mật khẩu là bắt buộc.");
 
         PasswordHash = passwordHash;
     }

@@ -18,4 +18,14 @@ public sealed class RetrievalController(IRelocationService relocation) : Control
     public async Task<ActionResult> Plan(string containerNo, CancellationToken ct)
         => Ok(await relocation.GetPlanAsync(containerNo, ct));
 
+    [HttpGet("context")]
+    public async Task<ActionResult> GetContext(
+        [FromQuery] string? containerNumber,
+        [FromQuery] string? orderNumber,
+        [FromQuery] Guid? deliveryOrderId,
+        CancellationToken ct)
+    {
+        var result = await relocation.GetRehandleContextAsync(containerNumber, orderNumber, deliveryOrderId, ct);
+        return result is not null ? Ok(result) : NotFound();
+    }
 }

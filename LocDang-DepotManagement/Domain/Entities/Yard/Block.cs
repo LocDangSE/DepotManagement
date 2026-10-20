@@ -20,8 +20,29 @@ public sealed class Block
     public int MaxTier { get; private set; }
     public bool IsVirtual { get; private set; }
     public int? VirtualCapacity { get; private set; }
+    public int MaxOddBay => IsVirtual || OddBayCount <= 0 ? 0 : 2 * OddBayCount - 1;
     public IReadOnlyCollection<YardSlot> Slots => slots.AsReadOnly();
     public IReadOnlyCollection<Guid> VirtualContainerIds => virtualContainerIds.AsReadOnly();
+    public IReadOnlyCollection<YardSlot> GetBlockingSlots(YardPosition position, ContainerSize size, Guid containerId)
+    {
+        int[] occupiedBays;
+        if (size == ContainerSize.Feet20)
+        {
+            occupiedBays = [position.Bay];
+        }
+        else
+        {
+            var pair = BayPair.FromEvenBay(position.Bay);
+            occupiedBays = [pair.FirstOddBay, pair.SecondOddBay];
+        }
+
+        return slots.Where(slot =>
+            (slot.IsOccupied || slot.ReservedForMovementId is not null) &&
+            slot.ContainerId != containerId &&
+            slot.Position.Row == position.Row &&
+            slot.Position.Tier > position.Tier &&
+            occupiedBays.Contains(slot.Position.Bay)).ToList();
+    }
     public static Block Create(string code, BlockType type, int oddBayCount, int rowCount, int maxTier)
     {
         ValidateDimensions(code, type, oddBayCount, rowCount, maxTier);
@@ -31,7 +52,7 @@ public sealed class Block
     }
     public static Block CreateVirtual(string code, BlockType type = BlockType.Mixed, int? capacity = null)
     {
-        if (string.IsNullOrWhiteSpace(code) || capacity is < 1) throw new DomainException(ErrorCodes.InvalidValue, "Virtual block code and capacity are invalid.");
+        if (string.IsNullOrWhiteSpace(code) || capacity is < 1) throw new DomainException(ErrorCodes.InvalidValue, "Mã block ảo và sức chứa không hợp lệ.");
         return new Block(Guid.NewGuid(), code.Trim().ToUpperInvariant(), type, 0, 0, 0, true, capacity);
     }
     // BR-04: block type controls which container sizes are accepted.
@@ -51,9 +72,12 @@ public sealed class Block
         var previousRowCount = RowCount;
         RowCount += additionalRows;
         for (var tier = 1; tier <= MaxTier; tier++)
-            for (var bay = 1; bay <= OddBayCount; bay += 2)
+            for (var i = 1; i <= OddBayCount; i++)
+            {
+                var bay = 2 * i - 1;
                 for (var row = previousRowCount + 1; row <= RowCount; row++)
                     GetOrCreate(YardPosition.Create(Code, bay, row, tier));
+            }
     }
     public void Resize(int oddBayCount, int rowCount)
     {
@@ -67,16 +91,17 @@ public sealed class Block
     public void ShrinkBays(int newBayCount)
     {
         EnsurePhysical();
-        if (newBayCount < 1 || newBayCount >= OddBayCount || !IsValidBayDelta(OddBayCount - newBayCount) || slots.Any(s => s.IsOccupied && s.Position.Bay > newBayCount))
-            throw new DomainException(ErrorCodes.BusinessRule03, "Cannot shrink a block through occupied bays.");
+        var newMaxBay = 2 * newBayCount - 1;
+        if (newBayCount < 1 || newBayCount >= OddBayCount || !IsValidBayDelta(OddBayCount - newBayCount) || slots.Any(s => s.IsOccupied && s.Position.Bay > newMaxBay))
+            throw new DomainException(ErrorCodes.BusinessRule03, "Không thể thu hẹp block qua các bay đang có container.");
         OddBayCount = newBayCount;
-        slots.RemoveAll(slot => slot.Position.Bay > newBayCount);
+        slots.RemoveAll(slot => slot.Position.Bay > newMaxBay);
     }
     public void ShrinkRows(int newRowCount)
     {
         EnsurePhysical();
         if (newRowCount < 1 || newRowCount >= RowCount || slots.Any(s => s.IsOccupied && s.Position.Row > newRowCount))
-            throw new DomainException(ErrorCodes.BusinessRule03, "Cannot shrink a block through occupied rows.");
+            throw new DomainException(ErrorCodes.BusinessRule03, "Không thể thu hẹp block qua các row đang có container.");
         RowCount = newRowCount;
         slots.RemoveAll(slot => slot.Position.Row > newRowCount);
     }
@@ -84,41 +109,41 @@ public sealed class Block
     public YardPosition Occupy(Guid containerId, ContainerSize size, YardPosition position, Guid? movementId = null)
     {
         ArgumentNullException.ThrowIfNull(position);
-        if (containerId == Guid.Empty) throw new DomainException(ErrorCodes.InvalidValue, "Container ID is required.");
+        if (containerId == Guid.Empty) throw new DomainException(ErrorCodes.InvalidValue, "ID container là bắt buộc.");
         if (IsVirtual)
         {
-            if (!CanAccept(size) || !position.IsVirtual || position.BlockCode != Code || virtualContainerIds.Contains(containerId) || (VirtualCapacity is not null && virtualContainerIds.Count >= VirtualCapacity)) throw new DomainException(ErrorCodes.BusinessRule04, "Virtual block has no capacity for this container.");
+            if (!CanAccept(size) || !position.IsVirtual || position.BlockCode != Code || virtualContainerIds.Contains(containerId) || (VirtualCapacity is not null && virtualContainerIds.Count >= VirtualCapacity)) throw new DomainException(ErrorCodes.BusinessRule04, "Block ảo không còn đủ sức chứa cho container này.");
             virtualContainerIds.Add(containerId);
             return position;
         }
-        if (!CanAccept(size) || position.BlockCode != Code) throw new DomainException(ErrorCodes.BusinessRule01, "Block cannot accept this container.");
-        if (position.Bay > OddBayCount || position.Row > RowCount || position.Tier > MaxTier) throw new DomainException(ErrorCodes.BusinessRule04, "Position is outside the block.");
-        if (size == ContainerSize.Feet20 && position.Bay % 2 == 0) throw new DomainException(ErrorCodes.BusinessRule04, "A 20ft container must use an odd bay.");
+        if (!CanAccept(size) || position.BlockCode != Code) throw new DomainException(ErrorCodes.BusinessRule01, "Block không thể tiếp nhận container này.");
+        if (position.Bay > MaxOddBay || position.Row > RowCount || position.Tier > MaxTier) throw new DomainException(ErrorCodes.BusinessRule04, "Vị trí nằm ngoài phạm vi block.");
+        if (size == ContainerSize.Feet20 && position.Bay % 2 == 0) throw new DomainException(ErrorCodes.BusinessRule04, "Container 20ft phải sử dụng bay lẻ.");
         // BR-07: a 40ft container occupies its fixed pair of odd bays.
-        if (size == ContainerSize.Feet40 && position.Bay % 2 != 0) throw new DomainException(ErrorCodes.BusinessRule04, "A 40ft container must use an even bay.");
+        if (size == ContainerSize.Feet40 && position.Bay % 2 != 0) throw new DomainException(ErrorCodes.BusinessRule04, "Container 40ft phải sử dụng bay chẵn.");
         var positions = size == ContainerSize.Feet40 ? BayPair.FromEvenBay(position.Bay) : null;
-        if (positions is not null && positions.SecondOddBay > OddBayCount) throw new DomainException(ErrorCodes.BusinessRule04, "A 40ft container must fit in an available bay pair.");
+        if (positions is not null && positions.SecondOddBay > MaxOddBay) throw new DomainException(ErrorCodes.BusinessRule04, "Container 40ft phải nằm trong cặp bay khả dụng.");
         var required = size == ContainerSize.Feet40 ? new[] { positions!.FirstOddBay, positions.SecondOddBay } : new[] { position.Bay };
         if (required.Any(bay => !HasSupportBelow(bay, position.Row, position.Tier)))
-            throw new DomainException(ErrorCodes.BusinessRule04, "A container above tier 1 must be supported by a container directly below.");
+            throw new DomainException(ErrorCodes.BusinessRule04, "Container ở tầng trên phải được nâng đỡ bởi container trực tiếp bên dưới.");
         if (required.Any(bay =>
         {
             var slot = GetOrCreate(YardPosition.Create(Code, bay, position.Row, position.Tier));
             return slot.IsOccupied || (slot.ReservedForMovementId is not null && slot.ReservedForMovementId != movementId);
-        })) throw new DomainException(ErrorCodes.BusinessRule04, "Required yard space is occupied or reserved.");
+        })) throw new DomainException(ErrorCodes.BusinessRule04, "Vị trí yêu cầu trong bãi đã bị chiếm hoặc đã được đặt trước.");
         foreach (var bay in required) GetOrCreate(YardPosition.Create(Code, bay, position.Row, position.Tier)).Occupy(containerId, size, movementId);
         return position;
     }
-    public void Reserve(Guid movementId, ContainerSize size, YardPosition position)
+    public void Reserve(Guid movementId, ContainerSize size, YardPosition position, Guid? containerId = null)
     {
         EnsurePhysical();
         if (!CanAccept(size) || position.IsVirtual || position.BlockCode != Code ||
-            position.Bay > OddBayCount || position.Row > RowCount || position.Tier > MaxTier)
-            throw new DomainException(ErrorCodes.BusinessRule13, "Target location is not valid for this block.");
+            position.Bay > MaxOddBay || position.Row > RowCount || position.Tier > MaxTier)
+            throw new DomainException(ErrorCodes.BusinessRule13, "Vị trí đích không hợp lệ cho block này.");
         if (size == ContainerSize.Feet20 && position.Bay % 2 == 0)
-            throw new DomainException(ErrorCodes.BusinessRule13, "A 20ft container must use an odd bay.");
+            throw new DomainException(ErrorCodes.BusinessRule13, "Container 20ft phải sử dụng bay lẻ.");
         if (size == ContainerSize.Feet40 && position.Bay % 2 != 0)
-            throw new DomainException(ErrorCodes.BusinessRule13, "A 40ft container must use an even bay.");
+            throw new DomainException(ErrorCodes.BusinessRule13, "Container 40ft phải sử dụng bay chẵn.");
         int[] bays;
         if (size == ContainerSize.Feet40)
         {
@@ -130,13 +155,13 @@ public sealed class Block
             bays = [position.Bay];
         }
         if (bays.Any(bay => !HasSupportBelow(bay, position.Row, position.Tier)))
-            throw new DomainException(ErrorCodes.BusinessRule13, "A container above tier 1 must be supported by a container directly below.");
-        if (bays.Any(bay => bay > OddBayCount))
-            throw new DomainException(ErrorCodes.BusinessRule13, "Target location is outside the block.");
+            throw new DomainException(ErrorCodes.BusinessRule13, "Container ở tầng trên phải được nâng đỡ bởi container trực tiếp bên dưới.");
+        if (bays.Any(bay => bay > MaxOddBay))
+            throw new DomainException(ErrorCodes.BusinessRule13, "Vị trí đích nằm ngoài phạm vi block.");
         var targetSlots = bays.Select(bay => GetOrCreate(YardPosition.Create(Code, bay, position.Row, position.Tier))).ToArray();
         if (targetSlots.Any(slot => !slot.IsAvailable))
-            throw new DomainException(ErrorCodes.BusinessRule13, "Target location is occupied or already reserved.");
-        foreach (var slot in targetSlots) slot.Reserve(movementId);
+            throw new DomainException(ErrorCodes.BusinessRule13, "Vị trí đích đã bị chiếm hoặc đã được đặt trước.");
+        foreach (var slot in targetSlots) slot.Reserve(movementId, containerId, size);
     }
     public void ReleaseReservation(Guid movementId)
     {
@@ -164,17 +189,36 @@ public sealed class Block
         if (IsVirtual || !CanAccept(size)) return null;
         if (size == ContainerSize.Feet40)
         {
-            for (var tier = 1; tier <= MaxTier; tier++)
-                for (var row = 1; row <= RowCount; row++)
-                    for (var bay = 2; bay <= OddBayCount && BayPair.FromEvenBay(bay).SecondOddBay <= OddBayCount; bay += 2)
-                    {
-                        var pair = BayPair.FromEvenBay(bay);
-                        if (IsSlotFree(YardPosition.Create(Code, pair.FirstOddBay, row, tier)) &&
-                            IsSlotFree(YardPosition.Create(Code, pair.SecondOddBay, row, tier)) &&
-                            HasSupportBelow(pair.FirstOddBay, row, tier) &&
-                            HasSupportBelow(pair.SecondOddBay, row, tier))
-                            return YardPosition.Create(Code, bay, row, tier);
-                    }
+            if (Type == BlockType.Mixed)
+            {
+                // BR-11: 40ft in Mixed block follows carpet laying: lowest Tier -> smallest BayPair -> smallest Row.
+                for (var tier = 1; tier <= MaxTier; tier++)
+                    for (var bay = 2; bay <= OddBayCount && BayPair.FromEvenBay(bay).SecondOddBay <= MaxOddBay; bay += 2)
+                        for (var row = 1; row <= RowCount; row++)
+                        {
+                            var pair = BayPair.FromEvenBay(bay);
+                            if (IsSlotFree(YardPosition.Create(Code, pair.FirstOddBay, row, tier)) &&
+                                IsSlotFree(YardPosition.Create(Code, pair.SecondOddBay, row, tier)) &&
+                                HasSupportBelow(pair.FirstOddBay, row, tier) &&
+                                HasSupportBelow(pair.SecondOddBay, row, tier))
+                                return YardPosition.Create(Code, bay, row, tier);
+                        }
+            }
+            else
+            {
+                // Dedicated Only40 block: maintains existing convention (Tier -> Row -> BayPair).
+                for (var tier = 1; tier <= MaxTier; tier++)
+                    for (var row = 1; row <= RowCount; row++)
+                        for (var bay = 2; bay <= OddBayCount && BayPair.FromEvenBay(bay).SecondOddBay <= MaxOddBay; bay += 2)
+                        {
+                            var pair = BayPair.FromEvenBay(bay);
+                            if (IsSlotFree(YardPosition.Create(Code, pair.FirstOddBay, row, tier)) &&
+                                IsSlotFree(YardPosition.Create(Code, pair.SecondOddBay, row, tier)) &&
+                                HasSupportBelow(pair.FirstOddBay, row, tier) &&
+                                HasSupportBelow(pair.SecondOddBay, row, tier))
+                                return YardPosition.Create(Code, bay, row, tier);
+                        }
+            }
         }
         else
         {
@@ -183,7 +227,7 @@ public sealed class Block
                 // BR-10 priority 1: fill the remaining half of a broken 40ft cell.
                 for (var tier = 1; tier <= MaxTier; tier++)
                     for (var row = 1; row <= RowCount; row++)
-                        for (var firstBay = 1; firstBay + 2 <= OddBayCount; firstBay += 4)
+                        for (var firstBay = 1; firstBay + 2 <= MaxOddBay; firstBay += 4)
                         {
                             var pair = new[] { firstBay, firstBay + 2 };
                             var occupied20 = pair
@@ -202,10 +246,9 @@ public sealed class Block
                         }
 
                 // BR-10 priority 2: the final unpaired odd bay changes with block expansion.
-                var oddBayCount = (OddBayCount + 1) / 2;
-                if (oddBayCount % 2 == 1)
+                if (OddBayCount % 2 == 1)
                 {
-                    var unpairedBay = OddBayCount % 2 == 1 ? OddBayCount : OddBayCount - 1;
+                    var unpairedBay = MaxOddBay;
                     for (var tier = 1; tier <= MaxTier; tier++)
                         for (var row = 1; row <= RowCount; row++)
                         {
@@ -219,11 +262,11 @@ public sealed class Block
             // BR-10 priority 3 and BR-11: tier, row, bay pair, then the smaller odd bay.
             for (var tier = 1; tier <= MaxTier; tier++)
                 for (var row = 1; row <= RowCount; row++)
-                    for (var firstBay = 1; firstBay <= OddBayCount; firstBay += Type == BlockType.Mixed ? 4 : 2)
+                    for (var firstBay = 1; firstBay <= MaxOddBay; firstBay += Type == BlockType.Mixed ? 4 : 2)
                         for (var offset = 0; offset < (Type == BlockType.Mixed ? 2 : 1); offset++)
                         {
                             var bay = firstBay + offset * 2;
-                            if (bay > OddBayCount) continue;
+                            if (bay > MaxOddBay) continue;
                             var position = YardPosition.Create(Code, bay, row, tier);
                             if (IsSlotFree(position) && HasSupportBelow(bay, row, tier))
                                 return position;
@@ -238,18 +281,21 @@ public sealed class Block
             slot.Position.Tier == tier - 1 &&
             slot.IsOccupied);
     private YardSlot GetOrCreate(YardPosition position) { var slot = slots.SingleOrDefault(s => s.Position.Equals(position)); if (slot is null) { slot = YardSlot.Create(position); slots.Add(slot); } return slot; }
-    private void MaterializePhysicalSlots(int firstBay = 1)
+    private void MaterializePhysicalSlots(int firstBayIndex = 1)
     {
         for (var tier = 1; tier <= MaxTier; tier++)
-            for (var bay = firstBay % 2 == 0 ? firstBay + 1 : firstBay; bay <= OddBayCount; bay += 2)
+            for (var i = firstBayIndex; i <= OddBayCount; i++)
+            {
+                var bay = 2 * i - 1;
                 for (var row = 1; row <= RowCount; row++)
                     GetOrCreate(YardPosition.Create(Code, bay, row, tier));
+            }
     }
-    private void EnsurePhysical() { if (IsVirtual) throw new DomainException(ErrorCodes.BusinessRule04, "Virtual blocks do not have bay, row, or tier slots."); }
+    private void EnsurePhysical() { if (IsVirtual) throw new DomainException(ErrorCodes.BusinessRule04, "Block ảo không có các vị trí bay, row hoặc tier."); }
     // BR-08: Only40 blocks must be created with complete fixed bay pairs.
     private static void ValidateDimensions(string code, BlockType type, int bays, int rows, int tiers) { if (string.IsNullOrWhiteSpace(code) || bays < 1 || !HasValidBayParity(type, bays) || rows < 1 || tiers < 1) throw InvalidDimensions(); }
     private bool HasValidBayParity(int bays) => HasValidBayParity(Type, bays);
     private static bool HasValidBayParity(BlockType type, int bays) => type switch { BlockType.Only40 => bays % 2 == 0, BlockType.Only20 or BlockType.Mixed => true, _ => false };
     private bool IsValidBayDelta(int delta) => Type != BlockType.Only40 || delta % 2 == 0;
-    private static DomainException InvalidDimensions() => new(ErrorCodes.InvalidValue, "Block dimensions are invalid.");
+    private static DomainException InvalidDimensions() => new(ErrorCodes.InvalidValue, "Kích thước Block không hợp lệ.");
 }

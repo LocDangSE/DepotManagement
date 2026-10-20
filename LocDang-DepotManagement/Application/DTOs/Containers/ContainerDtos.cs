@@ -12,7 +12,9 @@ public sealed record ContainerSummaryDto(
     decimal TareWeightKg,
     string OwnerCode,
     ContainerCondition Condition,
-    string? CurrentPosition);
+    string? CurrentPosition,
+    StayStatus? Status = null,
+    ContainerGrade? Grade = null);
 
 public sealed record ContainerDetailsDto(
     Guid Id,

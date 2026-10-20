@@ -36,10 +36,10 @@ public sealed class DeliveryOrderService(
     public async Task<DeliveryOrderSummaryDto> CreateAsync(DeliveryOrderCreateRequest request, CancellationToken ct = default)
     {
         if (request.Items is null || request.Items.Count == 0)
-            throw new DomainException(ErrorCodes.InvalidValue, "A delivery order must contain at least one item.");
+            throw new DomainException(ErrorCodes.InvalidValue, "Lệnh giao hàng phải chứa ít nhất một mục.");
 
         var lineOperator = await lineOperators.GetByIdAsync(request.LineOperatorId, ct);
-        if (lineOperator is null) throw new DomainException(ErrorCodes.InvalidValue, "Line operator not found.");
+        if (lineOperator is null) throw new DomainException(ErrorCodes.InvalidValue, "Không tìm thấy hãng khai thác (Line Operator).");
 
         var order = DeliveryOrder.Create(
             Customer.Create(request.CustomerTaxCode, request.CustomerName),

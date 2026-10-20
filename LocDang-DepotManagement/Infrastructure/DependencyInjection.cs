@@ -1,5 +1,6 @@
 using CleanArchitecture.Infrastructure.Persistence;
 using CleanArchitecture.Infrastructure.Persistence.Repositories;
+using CleanArchitecture.Infrastructure.Security;
 using LocDang_DepotManagement.Application.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -19,6 +20,7 @@ public static class DependencyInjection
                 sqlOptions => sqlOptions.MigrationsAssembly(typeof(AppDbContext).Assembly.FullName)));
 
         services.AddScoped<IUnitOfWork, UnitOfWork>();
+        services.AddScoped<IPasswordHasher, Pbkdf2PasswordHasher>();
         services.AddScoped(typeof(IRepository<>), typeof(Repository<>));
         services.AddScoped<IContainerRepository, ContainerRepository>();
         services.AddScoped<IBlockRepository, BlockRepository>();
