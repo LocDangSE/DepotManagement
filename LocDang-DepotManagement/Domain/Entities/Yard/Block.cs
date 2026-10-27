@@ -3,6 +3,7 @@ using CleanArchitecture.Domain.ValueObjects;
 
 namespace CleanArchitecture.Domain.Entities.Yard;
 
+//Aggregate root: Block
 public sealed class Block
 {
     private readonly List<YardSlot> slots = [];

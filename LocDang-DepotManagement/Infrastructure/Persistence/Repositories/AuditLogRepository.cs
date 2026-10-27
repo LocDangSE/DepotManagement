@@ -29,4 +29,10 @@ public sealed class AuditLogRepository(AppDbContext db)
             .ToListAsync(ct);
         return (items, totalCount);
     }
+
+    public override void Update(AuditLog entity) =>
+        throw new NotSupportedException("Nhật ký kiểm toán (AuditLog) là dữ liệu bất biến (append-only), không được phép sửa đổi.");
+
+    public override void Remove(AuditLog entity) =>
+        throw new NotSupportedException("Nhật ký kiểm toán (AuditLog) là dữ liệu bất biến (append-only), không được phép xóa.");
 }

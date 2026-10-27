@@ -11,6 +11,8 @@ using LocDang_DepotManagement.Application.DTOs.Containers;
 using LocDang_DepotManagement.Application.DTOs.Yards;
 using LocDang_DepotManagement.Application.Interfaces;
 using LocDang_DepotManagement.Application.Services;
+using LocDang_DepotManagement.Application.Features.Lifecycle.Commands.GateIn;
+using LocDang_DepotManagement.Application.Features.Yards.Commands.UpdateBlock;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -180,30 +182,31 @@ public sealed class SqlServerConcurrencyTests
     private static async Task<LifecycleSummaryDto> RunGateInAsync(TestDatabase database, GateInRequest request)
     {
         await using var db = database.CreateDbContext();
-        var service = new LifecycleService(
+        var handler = new GateInCommandHandler(
             new ContainerRepository(db),
             new BlockRepository(db),
-            new DeliveryOrderRepository(db),
             new AuditLogRepository(db),
             new TestCurrentUser(),
             new UnitOfWork(db),
             new TestDateTimeProvider());
-        return await service.GateInAsync(request, null);
+        return await handler.Handle(new GateInCommand(request), CancellationToken.None);
     }
 
     private static async Task ResizeAsync(TestDatabase database)
     {
         await using var db = database.CreateDbContext();
-        var service = new YardService(
+        var handler = new UpdateBlockCommandHandler(
             new BlockRepository(db),
             new AuditLogRepository(db),
             new TestCurrentUser(),
             new TestDateTimeProvider(),
             new UnitOfWork(db));
         var block = await db.Blocks.AsNoTracking().SingleAsync(item => item.Id == database.BlockId);
-        await service.UpdateBlockAsync(
-            block.Id,
-            new BlockSummaryDto(block.Id, block.Code, block.Type, 4, block.RowCount, block.MaxTier, false, null, 0, 0));
+        await handler.Handle(
+            new UpdateBlockCommand(
+                block.Id,
+                new BlockSummaryDto(block.Id, block.Code, block.Type, 4, block.RowCount, block.MaxTier, false, null, 0, 0)),
+            CancellationToken.None);
     }
 
     private static async Task ObserveExpectedResizeConflict(Task resizeTask)

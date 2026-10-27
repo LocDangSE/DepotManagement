@@ -1,0 +1,27 @@
+# Git
+**/.git
+**/.gitignore
+**/.gitattributes
+
+# IDE & Editor caches
+**/.vs
+**/.vscode
+**/.idea
+**/*.user
+**/*.suo
+**/*.userosscache
+**/*.sln.docstates
+
+# Build outputs
+**/bin
+**/obj
+**/out
+**/publish
+
+# Unit tests and docs (không cần thiết để build production Web API)
+CleanArchitecture.UnitTests/
+LocDang-DepotManagement.UnitTests/
+docs/
+state/
+*.zip
+
