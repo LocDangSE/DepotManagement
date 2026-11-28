@@ -35,7 +35,7 @@ afterwards.
 1. **Clone the repository**
 
    ```powershell
-   git clone [https://github.com/TechSphereX-Edu-SE/LocDang-DepotManagement-Backend.git](https://github.com/LocDangSE/DepotManagement.git)
+   git clone https://github.com/LocDangSE/DepotManagement.git
    cd LocDang-DepotManagement-Backend
    ```
 
